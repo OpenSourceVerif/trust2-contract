@@ -1,6 +1,6 @@
 //! title: 非 Copy 规格擦除与量词
 //! summary: 在规格中多次按值消费非 Copy 结构体并使用 forall!/exists!，展示 spec_mir 在 borrowck 前擦除捕获与剥离 Drop。
-//! focus: spec_mir Erasure · Quantifiers
+//! focus: spec_mir Erasure / Quantifiers
 
 use trust2_contract::prelude::*;
 

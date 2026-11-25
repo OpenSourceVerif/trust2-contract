@@ -1,6 +1,6 @@
 //! title: 算术契约与溢出检查
 //! summary: 展示前置条件、多条后置条件、分支控制流重构与自动算术溢出 VC。
-//! focus: Full Pipeline · Proved
+//! focus: Full Pipeline / Proved
 
 use trust2_contract::prelude::*;
 
