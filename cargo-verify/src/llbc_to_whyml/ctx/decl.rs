@@ -68,32 +68,42 @@ impl<'a> Ctx<'a> {
                 self_.with_locals(local_names, |self_| {
                     fn translate_precondition(
                         self_: &mut Ctx,
+                        idx: usize,
                         precondition: &SpecClosure,
                         local_names: &LocalNames,
                     ) -> Result<Pre> {
-                        self_.translate_spec_closure(precondition, local_names)
+                        let span = precondition.body.as_structured().unwrap().span;
+                        let term = self_.translate_spec_closure(precondition, local_names)?;
+                        let label = format!("precondition #{idx}");
+                        Ok(self_.wrap_term_provenance(term, span, Some(&label)))
                     }
 
                     fn translate_postcondition(
                         self_: &mut Ctx,
+                        idx: usize,
                         postcondition: &SpecClosure,
                         local_names: &LocalNames,
                     ) -> Result<Post> {
                         let LocalNames::Concrete(local_names_) = local_names else {
                             unreachable!();
                         };
+                        let span = postcondition.body.as_structured().unwrap().span;
+                        let pos = self_.span_pos(span);
                         let arg_id = postcondition
                             .non_captured_argument_ids()
                             .exactly_one()
                             .unwrap();
+                        let term = self_.translate_spec_closure(postcondition, local_names)?;
+                        let label = format!("postcondition #{idx}");
+                        let term = self_.wrap_term_provenance(term, span, Some(&label));
                         Ok(Post(
-                            Position::default(),
+                            pos,
                             Box::new([(
                                 ptree_helpers::pat_var(
-                                    Position::default(),
+                                    pos,
                                     translate_ident(local_names_[arg_id].as_str().into()),
                                 ),
-                                self_.translate_spec_closure(postcondition, local_names)?,
+                                term,
                             )]),
                         ))
                     }
@@ -110,15 +120,17 @@ impl<'a> Ctx<'a> {
                         pre: preconditions
                             .iter()
                             .zip(precondition_local_names)
-                            .map(|(precondition, local_names)| {
-                                translate_precondition(self_, precondition, local_names)
+                            .enumerate()
+                            .map(|(idx, (precondition, local_names))| {
+                                translate_precondition(self_, idx, precondition, local_names)
                             })
                             .try_collect()?,
                         post: postconditions
                             .iter()
                             .zip(postcondition_local_names)
-                            .map(|(postcondition, local_names)| {
-                                translate_postcondition(self_, postcondition, local_names)
+                            .enumerate()
+                            .map(|(idx, (postcondition, local_names))| {
+                                translate_postcondition(self_, idx, postcondition, local_names)
                             })
                             .try_collect()?,
                         xpost: Box::new([]),
@@ -223,8 +235,12 @@ impl<'a> Ctx<'a> {
                 }
                 Body::Error(..) => unreachable!(),
             };
+            let item_pos = self_.span_pos(func_decl.item_meta.span);
+            let mut item_ident = translate_ident(names.item_ident.as_str().into());
+            item_ident.loc = item_pos;
             Ok(Some(FuncData(
-                translate_ident(names.item_ident.as_str().into()),
+                item_pos,
+                item_ident,
                 false,
                 RsKind::None,
                 params,
@@ -273,8 +289,18 @@ impl<'a> Ctx<'a> {
         let translate_func_decl_group = |self_: &mut Self, func_decl_group: &_| {
             match func_decl_group {
                 GDeclarationGroup::NonRec(func_decl_id) => {
-                    let Some(FuncData(ident, ghost, kind, params, ret_type, pat, mask, spec, body)) =
-                        self_.translate_func_decl(*func_decl_id)?
+                    let Some(FuncData(
+                        loc,
+                        ident,
+                        ghost,
+                        kind,
+                        params,
+                        ret_type,
+                        pat,
+                        mask,
+                        spec,
+                        body,
+                    )) = self_.translate_func_decl(*func_decl_id)?
                     else {
                         return Ok(());
                     };
@@ -283,7 +309,7 @@ impl<'a> Ctx<'a> {
                         ghost,
                         kind,
                         Box::new(ptree_helpers::expr(
-                            Position::default(),
+                            loc,
                             if let Some(body) = body {
                                 ExprDesc::Fun(
                                     params,
@@ -320,6 +346,7 @@ impl<'a> Ctx<'a> {
                     let mut func_decls = Vec::new();
                     for &func_decl_id in func_decl_ids {
                         let Some(FuncData(
+                            _loc,
                             ident,
                             ghost,
                             kind,
@@ -380,6 +407,7 @@ impl<'a> Ctx<'a> {
 
 /// 翻译函数声明得到的中间结果，用于构造 WhyML 的 `let` 定义。
 struct FuncData(
+    Position,
     Ident,
     Ghost,
     RsKind,
