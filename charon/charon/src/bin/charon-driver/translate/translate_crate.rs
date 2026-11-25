@@ -991,6 +991,7 @@ pub fn translate<'tcx>(
         spec_mir_bodies: prepared_specs.spec_mir_bodies,
         host_spec_sites: prepared_specs.host_sites,
         pending_specs: Default::default(),
+        trace_fun_defs: Vec::new(),
         sysroot,
         hax_state,
         options: translate_options,
@@ -1087,6 +1088,9 @@ pub fn translate<'tcx>(
     // them. This removes them from the traits and impls.
     ctx.remove_unused_methods();
 
+    let trace_enabled = std::env::var_os(charon_lib::trace::CHARON_TRACE_DIR).is_some();
+    let mut fun_defs = ctx.trace_fun_defs;
+    fun_defs.sort_by_key(|entry| (entry.def_index, entry.fun_id));
     // Return the context, dropping the hax state and rustc `tcx`.
     Ok(TransformCtx {
         options: ctx.options,
@@ -1094,5 +1098,11 @@ pub fn translate<'tcx>(
         errors: ctx.errors,
         pending_specs: ctx.pending_specs,
         in_spec_body: false,
+        snapshots: charon_lib::transform::ctx::TransformSnapshots {
+            enabled: trace_enabled,
+            fun_defs,
+            initial_ullbc: None,
+            final_ullbc: None,
+        },
     })
 }

@@ -1,4 +1,7 @@
-use charon_lib::ast::TranslatedCrate;
+use charon_lib::{
+    ast::TranslatedCrate,
+    trace::{MirTrace, UllbcTrace},
+};
 use proc_macro_crate::FoundCrate;
 use utils::cargo;
 
@@ -11,8 +14,56 @@ use std::{
     path::Path,
 };
 
+/// Collected MIR and ULLBC pipeline traces emitted alongside Charon's `.llbc` output.
+#[derive(Default)]
+pub struct CharonTraces {
+    /// Per-crate `spec_mir` extraction and erasure traces (`<crate>.mir.json`).
+    pub mir: HashMap<String, MirTrace>,
+    /// Per-crate initial and final ULLBC milestone snapshots (`<crate>.ullbc_trace.json`).
+    pub ullbc: HashMap<String, UllbcTrace>,
+}
+
+/// Reads all `.mir.json` and `.ullbc_trace.json` files produced in `trace_dir`.
+///
+/// Useful even when `translate_crates_with_trace` fails during `mir_borrowck` or legality checking,
+/// since `spec_mir` flushes `.mir.json` prior to aborting.
+pub fn load_traces_from_dir(trace_dir: &Path) -> Result<CharonTraces> {
+    let mut traces = CharonTraces::default();
+    if !trace_dir.is_dir() {
+        return Ok(traces);
+    }
+    for dir_entry in fs::read_dir(trace_dir)? {
+        let dir_entry = dir_entry?;
+        if !dir_entry.file_type()?.is_file() {
+            continue;
+        }
+        let path = dir_entry.path();
+        let Some(name) = path.file_name().and_then(OsStr::to_str) else {
+            continue;
+        };
+        if name.ends_with(".mir.json") {
+            let mir = MirTrace::read_from_file(&path)?;
+            traces.mir.insert(mir.crate_name.to_string(), mir);
+        } else if name.ends_with(".ullbc_trace.json") {
+            let ullbc = UllbcTrace::read_from_file(&path)?;
+            traces.ullbc.insert(ullbc.crate_name.to_string(), ullbc);
+        }
+    }
+    Ok(traces)
+}
+
 pub fn translate_crates(
     charon_out_dir: &Path,
+    cargo_build_args: Vec<OsString>,
+) -> Result<HashMap<String, TranslatedCrate>> {
+    translate_crates_with_trace(charon_out_dir, None, cargo_build_args)
+}
+
+/// Runs Charon to translate Cargo crates into LLBC, optionally recording MIR and ULLBC pipeline
+/// snapshots into `trace_dir`.
+pub fn translate_crates_with_trace(
+    charon_out_dir: &Path,
+    trace_dir: Option<&Path>,
     cargo_build_args: Vec<OsString>,
 ) -> Result<HashMap<String, TranslatedCrate>> {
     let mut crates = HashMap::new();
@@ -27,6 +78,11 @@ pub fn translate_crates(
             }
             _ => Box::new(iter::empty()),
         }
+    };
+
+    let trace_args: Vec<OsString> = match trace_dir {
+        Some(dir) => vec!["--trace-dir".into(), dir.as_os_str().to_owned()],
+        None => Vec::new(),
     };
 
     charon::main_(
@@ -47,9 +103,10 @@ pub fn translate_crates(
             "--hide-marker-traits".into(),
             "--dest".into(),
             charon_out_dir.into(),
-            "--".into(),
         ]
         .into_iter()
+        .chain(trace_args)
+        .chain(iter::once("--".into()))
         .chain(cargo_build_args)
         .chain(feature_args),
     )?;

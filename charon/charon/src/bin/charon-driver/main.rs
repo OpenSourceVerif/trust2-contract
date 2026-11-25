@@ -53,6 +53,7 @@ mod driver;
 #[macro_use]
 pub mod hax;
 mod spec_mir;
+mod spec_mir_trace;
 mod translate;
 
 use charon_lib::{export, logger, transform::run_transformation_passes};
@@ -98,6 +99,28 @@ fn run_charon() -> Result<usize, CharonFailure> {
     // # Final step: generate the files.
     let targets = options.targets(&ctx.translated.crate_name);
     trace!("Targets: {:?}", targets);
+    if let Some(trace_dir) = std::env::var_os(charon_lib::trace::CHARON_TRACE_DIR) {
+        let snapshots = std::mem::take(&mut ctx.snapshots);
+        if let (Some(initial), Some(final_ullbc)) = (snapshots.initial_ullbc, snapshots.final_ullbc)
+        {
+            let has_errors = ctx.errors.borrow().has_errors();
+            let mk_crate_data = |translated| export::CrateData {
+                charon_version: export::CharonVersion(charon_lib::VERSION.to_owned()),
+                translated,
+                has_errors,
+            };
+            let ullbc_trace = charon_lib::trace::UllbcTrace {
+                crate_name: ctx.translated.crate_name.clone().into_boxed_str(),
+                fun_defs: snapshots.fun_defs.into_boxed_slice(),
+                initial_ullbc: mk_crate_data(initial),
+                final_ullbc: mk_crate_data(final_ullbc),
+            };
+            if let Err(err) = ullbc_trace.write_to_dir(std::path::Path::new(&trace_dir)) {
+                log::error!("{err:#}");
+                return Err(CharonFailure::Serialize);
+            }
+        }
+    }
     export::CrateData::new(ctx)
         .serialize_to_files(targets)
         .map_err(|()| CharonFailure::Serialize)?;
