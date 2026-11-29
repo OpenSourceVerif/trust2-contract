@@ -22,7 +22,6 @@ mod error;
 mod ident;
 mod name_map;
 mod prelude;
-mod printer_shim;
 
 pub use error::{Error, Result};
 pub use name_map::{
@@ -34,13 +33,16 @@ use ctx::translate_crate;
 use ident::{local_temp_ident, translate_ident, tuple_field_accessor_ident};
 use prelude::WILDCARD;
 
+use bumpalo::Bump;
 use charon_lib::ast::{FieldId, TranslatedCrate};
 use include_dir::{Dir, include_dir};
+use ocaml_format::{Doc, FormattingOptions};
 use serde::Serialize;
 use why3_ptree::{
     expr::RsKind,
     ity::Mask,
     loc::Position,
+    mlw_printer,
     ptree::{Decl, ExprDesc, MlwFile, PatDesc, Qualid},
     ptree_helpers,
 };
@@ -116,7 +118,10 @@ pub fn translate_crates_detailed(
 
 /// 把 WhyML 语法树格式化为文本字符串。
 pub fn format_mlw_file(whyml_file: &MlwFile) -> String {
-    printer_shim::format_mlw_with_attrs(whyml_file)
+    let arena = Bump::new();
+    let mut doc = Doc::new();
+    mlw_printer::pp_mlw_file(None, &mut doc, &arena, whyml_file);
+    doc.display(&FormattingOptions::default()).to_string()
 }
 
 /// 把 WhyML 语法树格式化后写入文件。
