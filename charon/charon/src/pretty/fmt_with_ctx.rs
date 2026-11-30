@@ -438,6 +438,7 @@ impl Display for ContractAssertKind {
             match self {
                 ContractAssertKind::Assert => "contract_assert",
                 ContractAssertKind::Assume => "contract_assume",
+                ContractAssertKind::LoopInvariant => "loop_invariant",
             },
         )
     }

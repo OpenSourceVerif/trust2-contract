@@ -24,7 +24,7 @@
     "chapter": "invariants.md"
   },
   "ContractStatement": {
-    "definition": "Assertion | Assumption",
+    "definition": "Assertion | Assumption | LoopInvariant",
     "chapter": "statements.md"
   },
   "Condition": {
@@ -78,5 +78,9 @@
   "ConditionList": {
     "definition": "Condition (\";\" Condition)* \";\"?",
     "chapter": "expressions.md"
+  },
+  "LoopInvariant": {
+    "definition": "\"loop_invariant\" \"!\" \"{\" \"[\" ConditionList \"]\" RustLoop \"}\"",
+    "chapter": "statements.md"
   }
 }

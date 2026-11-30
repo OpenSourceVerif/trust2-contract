@@ -17,6 +17,7 @@
 | `Literal` | 字面量表达式 | `true`、`16`、`0u8` |
 | `Path` | 表达式路径 | `x`、`u8::MAX` |
 | `TUPLE_INDEX` | 元组字段索引 | `pair.0` 中的 `0` |
+- `RustLoop` 表示带布尔守卫的 Rust `while` 或 `loop` 表达式。
 
 绑定引入的名称遵循 Rust 的作用域规则。后置条件中的 `result` 是普通参数名，可以换成其他标识符。类型不变式中的 `self` 指代被描述的值。
 

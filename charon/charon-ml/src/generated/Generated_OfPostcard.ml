@@ -477,6 +477,7 @@ and contract_assert_kind_of_postcard (ctx : of_postcard_ctx)
      match __tag with
      | 0 -> Ok CAssert
      | 1 -> Ok CAssume
+     | 2 -> Ok LoopInvariant
      | _ -> Error ("unknown enum variant tag: " ^ string_of_int __tag))
 
 and copy_non_overlapping_of_postcard (ctx : of_postcard_ctx)

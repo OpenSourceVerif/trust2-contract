@@ -141,6 +141,57 @@ pub fn contract_assume(expr: TokenStream) -> TokenStream {
     }
 }
 
+pub fn loop_invariant(input: TokenStream) -> TokenStream {
+    let crate::AnnotatedLoop {
+        conditions,
+        mut loop_expr,
+    } = parse_macro_input!(input as crate::AnnotatedLoop);
+    let crate_name_ident = crate_name_ident();
+    let conditions = parse::replace_keywords(conditions, COMMON_KEYWORDS, &crate_name_ident);
+    let mut conditions = match parse::Conditions::parse_terminated.parse2(conditions) {
+        Ok(conditions) => conditions.into_iter(),
+        Err(err) => return err.into_compile_error(),
+    };
+    let Some(first) = conditions.next() else {
+        return Error::new(Span::call_site(), "expected at least one loop invariant")
+            .into_compile_error();
+    };
+    let predicate = parse::conjoin(first, conditions);
+    let marker: syn::Stmt = parse_quote! {
+        {
+            ::#crate_name_ident::internal::anchor(0);
+            ::#crate_name_ident::internal::loop_invariant(|| #predicate);
+        }
+    };
+    match &mut loop_expr {
+        Expr::Loop(expr) => expr.body.stmts.insert(0, marker),
+        Expr::While(expr) => {
+            let guard = &expr.cond;
+            fn contains_let_chain(expr: &Expr) -> bool {
+                match expr {
+                    Expr::Let(_) => true,
+                    Expr::Binary(bin) if matches!(bin.op, syn::BinOp::And(_)) => {
+                        contains_let_chain(&bin.left) || contains_let_chain(&bin.right)
+                    }
+                    Expr::Group(group) => contains_let_chain(&group.expr),
+                    _ => false,
+                }
+            }
+            if contains_let_chain(guard) {
+                return Error::new_spanned(
+                    guard,
+                    "`loop_invariant!` requires a Boolean `while` guard",
+                )
+                .into_compile_error();
+            }
+            // At the head even if the guard is initially false or a continue is taken.
+            expr.cond = Box::new(parse_quote! { { #marker #guard } });
+        }
+        _ => unreachable!("AnnotatedLoop already checked the expression"),
+    }
+    quote! { #loop_expr }
+}
+
 pub fn forall(expr: TokenStream) -> TokenStream {
     let crate_name_ident = crate_name_ident();
     let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
@@ -240,6 +291,38 @@ mod tests {
         assert_eq!(
             parse::<ItemFn>(expect).unwrap(),
             parse::<ItemFn>(result).unwrap(),
+        );
+    }
+
+    #[test]
+    fn loop_invariant_wraps_the_guard_and_preserves_loop_labels() {
+        let result = loop_invariant(quote! {
+            [i <= n; limit != 0;]
+            'counting: while i < n { i += 1; continue 'counting; }
+        });
+        let expected: Expr = parse_quote! {
+            'counting: while {
+                {
+                    ::trust2_contract::internal::anchor(0);
+                    ::trust2_contract::internal::loop_invariant(|| (i <= n) && (limit != 0));
+                }
+                i < n
+            } { i += 1; continue 'counting; }
+        };
+        assert_eq!(parse::<Expr>(result).unwrap(), expected);
+    }
+
+    #[test]
+    fn loop_invariant_rejects_non_loops_and_empty_conditions() {
+        assert!(
+            loop_invariant(quote! { [true] { work() } })
+                .to_string()
+                .contains("expected a")
+        );
+        assert!(
+            loop_invariant(quote! { [] loop { break } })
+                .to_string()
+                .contains("at least one loop invariant")
         );
     }
 

@@ -27,6 +27,12 @@ pub fn contract_assume(expr: TokenStream) -> TokenStream {
     r#impl::contract_assume(expr.into()).into()
 }
 
+/// Attaches a list of Boolean invariants to a `while` or `loop` expression.
+#[proc_macro]
+pub fn loop_invariant(input: TokenStream) -> TokenStream {
+    r#impl::loop_invariant(input.into()).into()
+}
+
 #[proc_macro]
 pub fn forall(expr: TokenStream) -> TokenStream {
     r#impl::forall(expr.into()).into()

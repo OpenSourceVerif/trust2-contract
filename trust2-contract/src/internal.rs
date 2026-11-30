@@ -28,6 +28,9 @@ pub fn contract_assert<T: FnOnce() -> bool>(_: T) {}
 /// Assumes a logical predicate at the current program point.
 pub fn contract_assume<T: FnOnce() -> bool>(_: T) {}
 
+/// Attaches a Boolean predicate to a loop head, before evaluation of its guard.
+pub fn loop_invariant<T: FnOnce() -> bool>(_: T) {}
+
 /// Universal quantifier over logical values of type `T`.
 pub fn forall<T, U: FnOnce(T) -> bool>(_: U) -> bool {
     true
