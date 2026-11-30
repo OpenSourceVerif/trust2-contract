@@ -16,7 +16,7 @@
     "chapter": "postconditions.md"
   },
   "ResultPredicate": {
-    "definition": "\"|\" IDENTIFIER (\":\" Type)? \"|\" Condition",
+    "definition": "\"|\" IDENTIFIER (\":\" Type)? \"|\" ConditionList",
     "chapter": "postconditions.md"
   },
   "TypeInvariant": {
