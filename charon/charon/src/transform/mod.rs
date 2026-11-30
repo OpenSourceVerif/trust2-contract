@@ -103,6 +103,13 @@ pub fn run_transformation_passes(options: &CliOpts, ctx: &mut TransformCtx) {
         global(&simplify_output::duplicate_defaulted_methods::Transform),
         // Compute short names. We do it early to make pretty-printed output more legible in traces.
         global(&add_missing_info::compute_short_names::Transform),
+    ]);
+
+    if ctx.snapshots.enabled {
+        ctx.snapshots.initial_ullbc = Some(ctx.translated.clone());
+    }
+
+    ctx.run_passes([
         // Check that translation emitted consistent types, and unify body lifetimes (best-effort).
         global(&typecheck_and_unify::Check::PostTranslation),
         // Filter the trait impls that were marked invisible since we couldn't filter them out
@@ -199,6 +206,14 @@ pub fn run_transformation_passes(options: &CliOpts, ctx: &mut TransformCtx) {
         CowBox::Borrowed(&simplify_output::update_block_indices::Transform),
     ]));
     ctx.run_pass(pass);
+
+    if ctx.snapshots.enabled {
+        let mut snapshot_translated = ctx.translated.clone();
+        std::mem::swap(&mut ctx.translated, &mut snapshot_translated);
+        collect_specs::non_body::Transform.transform_ctx(ctx);
+        std::mem::swap(&mut ctx.translated, &mut snapshot_translated);
+        ctx.snapshots.final_ullbc = Some(snapshot_translated);
+    }
 
     if !options.ullbc {
         // If we're reconstructing control-flow, print the ullbc here.

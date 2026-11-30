@@ -23,13 +23,15 @@ use crate::llbc_to_whyml::{
 };
 
 use charon_lib::{
-    ast::{BindingStack, FieldId, LocalId, TranslatedCrate, TypeVarId},
+    ast::{BindingStack, FieldId, FileName, LocalId, Span, TranslatedCrate, TypeVarId},
     ids::IndexVec,
 };
 
 use why3_ptree::{
-    loc::Position,
-    ptree::{Decl, Expr, Ident, MlwFile, Term},
+    ident::create_attribute,
+    loc::{self, Position},
+    ptree::{Attr, Decl, Expr, ExprDesc, Ident, MlwFile, Term, TermDesc},
+    ptree_helpers,
 };
 
 use std::collections::HashSet;
@@ -46,31 +48,45 @@ mod stmt_term;
 mod ty;
 mod type_decl;
 
-/// 翻译一个 crate，返回生成的 WhyML 文件以及其中用到的元组投影。
-pub(super) fn translate_crate(
-    crate_: &mut TranslatedCrate,
-) -> Result<(MlwFile, HashSet<(usize, FieldId)>)> {
+/// 单个 crate 翻译得到的中间产物。
+pub(super) struct CrateTranslation {
+    /// 生成的 WhyML 语法树。
+    pub mlw_file: MlwFile,
+    /// LLBC 到 WhyML 的名字映射表。
+    pub name_map: NameMap,
+    /// 用到的元组字段访问 `(arity, field_id)`。
+    pub tuple_field_accesses: HashSet<(usize, FieldId)>,
+}
+
+/// 翻译一个 crate，返回生成的 WhyML 文件、名字映射表以及其中用到的元组投影。
+pub(super) fn translate_crate(crate_: &mut TranslatedCrate) -> Result<CrateTranslation> {
     let name_map = name_map::build(crate_);
 
     let mut whyml_decls = Vec::new();
     whyml_decls.push(IMPORTS.clone());
     whyml_decls.push(IMPORT_REF.clone());
 
-    let mut ctx = Ctx {
-        crate_,
-        name_map: &name_map,
-        whyml_decls: &mut whyml_decls,
-        tuple_field_accesses: HashSet::new(),
-        type_param_stack: BindingStack::empty(),
-        locals_stack: Vec::new(),
-        loop_depth: 0,
+    let tuple_field_accesses = {
+        let mut ctx = Ctx {
+            crate_,
+            name_map: &name_map,
+            whyml_decls: &mut whyml_decls,
+            tuple_field_accesses: HashSet::new(),
+            type_param_stack: BindingStack::empty(),
+            locals_stack: Vec::new(),
+            loop_depth: 0,
+        };
+        for decl_group in crate_.ordered_decls.as_ref().unwrap() {
+            ctx.translate_decl_group(decl_group)?;
+        }
+        ctx.tuple_field_accesses
     };
-    for decl_group in crate_.ordered_decls.as_ref().unwrap() {
-        ctx.translate_decl_group(decl_group)?;
-    }
 
-    let tuple_field_accesses = ctx.tuple_field_accesses;
-    Ok((MlwFile::Decls(whyml_decls.into()), tuple_field_accesses))
+    Ok(CrateTranslation {
+        mlw_file: MlwFile::Decls(whyml_decls.into()),
+        name_map,
+        tuple_field_accesses,
+    })
 }
 
 /// 单个 crate 的翻译上下文。
@@ -175,5 +191,85 @@ impl<'a> Ctx<'a> {
         args: impl IntoIterator<Item = Term>,
     ) -> Term {
         self.translate_apply::<TermBuilder>(func, args)
+    }
+
+    /// 把 Charon 的源码 [`Span`] 转换成 Why3 的 [`Position`]（1-based 行号，0-based 列号）。
+    pub(super) fn span_pos(&self, span: Span) -> Position {
+        if span.data.beg.line == 0 {
+            return Position::default();
+        }
+        let Some(file) = self.crate_.files.get(span.data.file_id) else {
+            return Position::default();
+        };
+        let file_str = match &file.name {
+            FileName::Local(path) => {
+                let resolved = if path.is_relative()
+                    && let Ok(cwd) = std::env::current_dir()
+                    && cwd.join(path).is_file()
+                {
+                    cwd.join(path)
+                } else {
+                    path.clone()
+                };
+                resolved.to_string_lossy().replace('\\', "/")
+            }
+            FileName::Virtual(path) => path.to_string_lossy().replace('\\', "/"),
+            FileName::NotReal(name) => name.clone(),
+        };
+        let beg_line = span.data.beg.line as isize;
+        let beg_col = span.data.beg.col as isize;
+        let (end_line, end_col) =
+            if (span.data.end.line, span.data.end.col) >= (span.data.beg.line, span.data.beg.col) {
+                (span.data.end.line as isize, span.data.end.col as isize)
+            } else {
+                (beg_line, beg_col)
+            };
+        loc::user_position(&file_str, beg_line, beg_col, end_line, end_col)
+    }
+
+    /// 为逻辑项包裹可选的 `[@expl:...]` 与源码位置 `[#"file" ...]` 属性，供 Why3 VC 归因。
+    pub(super) fn wrap_term_provenance(
+        &self,
+        mut term: Term,
+        span: Span,
+        expl: Option<&str>,
+    ) -> Term {
+        let pos = self.span_pos(span);
+        if let Some(expl) = expl {
+            term = ptree_helpers::term(
+                pos,
+                TermDesc::Attr(
+                    Attr::Str(create_attribute(format!("expl:{expl}").into())),
+                    Box::new(term),
+                ),
+            );
+        }
+        if !loc::equal(pos, Position::default()) {
+            term = ptree_helpers::term(pos, TermDesc::Attr(Attr::Pos(pos), Box::new(term)));
+        }
+        term
+    }
+
+    /// 为程序表达式包裹可选的 `[@expl:...]` 与源码位置 `[#"file" ...]` 属性，供 Why3 VC 归因。
+    pub(super) fn wrap_expr_provenance(
+        &self,
+        mut expr: Expr,
+        span: Span,
+        expl: Option<&str>,
+    ) -> Expr {
+        let pos = self.span_pos(span);
+        if let Some(expl) = expl {
+            expr = ptree_helpers::expr(
+                pos,
+                ExprDesc::Attr(
+                    Attr::Str(create_attribute(format!("expl:{expl}").into())),
+                    Box::new(expr),
+                ),
+            );
+        }
+        if !loc::equal(pos, Position::default()) {
+            expr = ptree_helpers::expr(pos, ExprDesc::Attr(Attr::Pos(pos), Box::new(expr)));
+        }
+        expr
     }
 }

@@ -752,6 +752,15 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
         let Some(ItemId::Fun(host_fun_id)) = self.i_ctx.item_id else {
             return Ok(());
         };
+        if std::env::var_os(charon_lib::trace::CHARON_TRACE_DIR).is_some() {
+            self.i_ctx
+                .t_ctx
+                .trace_fun_defs
+                .push(charon_lib::trace::FunDefEntry {
+                    def_index: host_local_def_id.local_def_index.as_u32(),
+                    fun_id: host_fun_id,
+                });
+        }
         let Some(sites) = self.i_ctx.t_ctx.host_spec_sites.remove(&host_local_def_id) else {
             return Ok(());
         };

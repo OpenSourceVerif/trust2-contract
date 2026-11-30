@@ -234,6 +234,7 @@ dependencies = [
  "ocaml-format",
  "proc-macro-crate 3.5.0",
  "rustc_apfloat",
+ "serde",
  "serde_json",
  "similar-asserts",
  "tempfile",
@@ -952,6 +953,7 @@ dependencies = [
  "dashmap",
  "hashbrown 0.15.5",
  "once_cell",
+ "serde",
 ]
 
 [[package]]
@@ -1140,6 +1142,7 @@ dependencies = [
  "malachite-base",
  "malachite-nz",
  "malachite-q",
+ "serde",
 ]
 
 [[package]]
@@ -1151,6 +1154,7 @@ dependencies = [
  "itertools 0.14.0",
  "libm",
  "malachite-base",
+ "serde",
  "wide",
 ]
 
@@ -1164,6 +1168,7 @@ dependencies = [
  "libm",
  "malachite-base",
  "malachite-nz",
+ "serde",
 ]
 
 [[package]]
@@ -1382,6 +1387,23 @@ name = "pin-project-lite"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+
+[[package]]
+name = "pipeline-viz"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cargo-verify",
+ "charon",
+ "clap",
+ "proc-macro-crate 3.5.0",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+ "utils",
+ "why3-ptree",
+]
 
 [[package]]
 name = "portable-atomic"
@@ -2181,14 +2203,15 @@ dependencies = [
 
 [[package]]
 name = "why3-ptree"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5be28ecd25c4cdd724e5b3b666ee60c8631ccba956c93081adba8aa431363f58"
+checksum = "1a364a262d425f0f52ab99a70ffbf19b1934f393a280d752318a7caa05bcb03c"
 dependencies = [
  "bumpalo",
  "internment",
  "malachite",
  "ocaml-format",
+ "serde",
 ]
 
 [[package]]

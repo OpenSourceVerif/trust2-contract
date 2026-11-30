@@ -53,11 +53,12 @@ impl<'a> Ctx<'a> {
         assert!(type_decl.generics.const_generics.is_empty());
         assert!(type_decl.generics.trait_clauses.is_empty());
         assert!(type_decl.generics.trait_type_constraints.is_empty());
+        let item_pos = self.span_pos(type_decl.item_meta.span);
         self.with_generic_params(&names.type_param_names, |self_| {
             let translate_fields = |fields: &IndexVec<_, _>, idents: &IndexVec<_, String>| -> Result<_> {
                 let translate_field = |field: &ast::Field, ident: &str| {
                     Ok(ptree::Field {
-                        loc: Position::default(),
+                        loc: self_.span_pos(field.span),
                         ident: translate_ident(ident.into()),
                         pty: self_.translate_type(&field.ty)?,
                         mutable: true,
@@ -72,7 +73,7 @@ impl<'a> Ctx<'a> {
                 };
 
                 Ok(ptree::TypeDecl {
-                    loc: Position::default(),
+                    loc: item_pos,
                     ident: translate_ident(names.item_ident.as_str().into()),
                     params: self_.type_param_stack.innermost().as_raw_slice().into(),
                     vis: Visibility::Public,

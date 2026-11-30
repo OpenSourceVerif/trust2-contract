@@ -1,0 +1,18 @@
+[package]
+name = "pipeline-viz"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+cargo-verify = { path = "../cargo-verify" }
+charon = { path = "../charon/charon" }
+proc-macro-crate = { path = "../proc-macro-crate" }
+utils = { path = "../utils" }
+
+anyhow = "1.0.81"
+clap = { version = "4.5.50", features = ["derive"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0.151"
+tempfile = "3.27.0"
+toml = { version = "0.8", features = ["parse"] }
+why3-ptree = { version = "0.3.1", features = ["serde"] }
