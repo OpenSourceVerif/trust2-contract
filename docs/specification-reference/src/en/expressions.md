@@ -4,7 +4,7 @@
 
 Logic expressions form the conditions used in contracts, statement annotations, and type invariants. They use Rust expressions together with quantifiers, implication, and an old-state marker.
 
-{{#syntax Condition Expr Arguments Field UnaryOp BinaryOp}}
+{{#syntax Condition ConditionList Expr Arguments Field UnaryOp BinaryOp}}
 
 {{#rule contract.expression.intro}}
 

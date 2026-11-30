@@ -1,7 +1,8 @@
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::quote;
 use syn::{
-    Error, Expr, ItemEnum, ItemFn, ItemStruct, ItemUnion, ReturnType, parse_quote, parse2 as parse,
+    Error, Expr, ItemEnum, ItemFn, ItemStruct, ItemUnion, ReturnType, parse::Parser, parse_quote,
+    parse2 as parse,
 };
 
 use std::sync::LazyLock;
@@ -20,7 +21,17 @@ macro_rules! parse_macro_input {
 pub fn precondition(expr: TokenStream, item: TokenStream) -> TokenStream {
     let crate_name_ident = crate_name_ident();
     let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
-    let expr = parse_macro_input!(expr as Expr);
+    let expr = match parse::Conditions::parse_terminated.parse2(expr) {
+        Ok(conditions) => {
+            let mut conditions = conditions.into_iter();
+            let Some(first) = conditions.next() else {
+                return Error::new(Span::call_site(), "expected at least one precondition")
+                    .into_compile_error();
+            };
+            parse::conjoin(first, conditions)
+        }
+        Err(err) => return err.into_compile_error(),
+    };
     let mut item = parse_macro_input!(item as ItemFn);
 
     let stmt = parse_quote! {

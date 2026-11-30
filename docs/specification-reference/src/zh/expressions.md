@@ -4,7 +4,7 @@
 
 逻辑表达式构成契约、语句标注和类型不变式中的条件。它们使用 Rust 表达式，并扩展了量词、蕴含和旧状态标记。
 
-{{#syntax Condition Expr Arguments Field UnaryOp BinaryOp}}
+{{#syntax Condition ConditionList Expr Arguments Field UnaryOp BinaryOp}}
 
 {{#rule contract.expression.intro}}
 
