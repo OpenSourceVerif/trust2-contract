@@ -2181,9 +2181,9 @@ dependencies = [
 
 [[package]]
 name = "why3-ptree"
-version = "0.3.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5be28ecd25c4cdd724e5b3b666ee60c8631ccba956c93081adba8aa431363f58"
+checksum = "5645d7bc758a085e049a85773471cdf89621fe8c7acd1046355d4e1e5b4824f0"
 dependencies = [
  "bumpalo",
  "internment",

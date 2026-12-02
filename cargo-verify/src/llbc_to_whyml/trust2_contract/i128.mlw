@@ -31,7 +31,7 @@ module I128
   let function rem_strict (a : t) (b : t) : t
     requires { [@expl:division by zero] to_int b <> 0 }
     requires { [@expl:integer overflow] BoundedInt.in_bounds (Computer.mod (to_int a) (to_int b)) }
-    requires { not (to_int a = t_'minInt /\ b = BV.ones) }
+    requires { not (BV.s_div_o a b) }
   = of_int BoundedInt.(to_int (of_int (to_int a) % of_int (to_int b)))
 
   let function add_wrapping = BV.add
@@ -39,11 +39,11 @@ module I128
   let function mul_wrapping = BV.mul
 
   val function add_overflowing (a : t) (b : t) : (t, bool)
-    ensures { result = (add_wrapping a b, not BoundedInt.in_bounds Int.(to_int a + to_int b)) }
+    ensures { result = (add_wrapping a b, BV.s_add_o a b) }
   val function sub_overflowing (a : t) (b : t) : (t, bool)
-    ensures { result = (sub_wrapping a b, not BoundedInt.in_bounds Int.(to_int a - to_int b)) }
+    ensures { result = (sub_wrapping a b, BV.s_sub_o a b) }
   val function mul_overflowing (a : t) (b : t) : (t, bool)
-    ensures { result = (mul_wrapping a b, not BoundedInt.in_bounds Int.(to_int a * to_int b)) }
+    ensures { result = (mul_wrapping a b, BV.s_mul_o a b) }
 
   val (=) (a : t) (b : t) : bool
     ensures { result <-> a = b }
@@ -73,7 +73,7 @@ module I128
     ensures { result = BV.asr a (Euclidean.mod b BV.size) }
 
   val function cmp (a : t) (b : t) : BV8.t
-    ensures { result = if a < b then BV8.ones else if a = b then BV8.zeros else BV8.one }
+    ensures { result = if a < b then BV8.minus_one else if a = b then BV8.zeros else BV8.one }
 
   let function bit_not = BV.bw_not
 
