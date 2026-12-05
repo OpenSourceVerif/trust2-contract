@@ -20,6 +20,8 @@ pub struct SourceSpan {
 }
 #[derive(Serialize)]
 pub struct ViewerPoint {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub return_unblock: Option<ReturnUnblock>,
     pub statement: String,
     pub span: Option<SourceSpan>,
     pub steps: Vec<ViewerStep>,
@@ -27,8 +29,56 @@ pub struct ViewerPoint {
     #[serde(flatten)]
     pub result: PointResult,
 }
+/// Indices refer to the original PostMain graph, including its edge conditions.
+#[derive(Serialize)]
+pub struct ReturnUnblock {
+    pub dot: String,
+    pub roots: BTreeSet<Node>,
+    pub leaf_batches: Vec<Vec<usize>>,
+    /// Remaining blocking edges if a cycle prevents a complete replay.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub stalled: Vec<usize>,
+}
+
+fn return_unblock(location: Location, graph: &Graph) -> ReturnUnblock {
+    let roots: BTreeSet<_> = graph.edges.iter()
+        .flat_map(|edge| edge.sources().into_iter().chain(edge.targets()))
+        .filter(|node| matches!(node, Node::ArgumentProjection { .. }))
+        .collect();
+    let mut reached = BTreeSet::new();
+    let mut frontier = roots.clone();
+    while !frontier.is_empty() {
+        let mut next = BTreeSet::new();
+        for (index, edge) in graph.edges.iter().enumerate() {
+            if edge.sources().iter().any(|n| frontier.contains(n)) && reached.insert(index) {
+                next.extend(edge.targets());
+            }
+        }
+        frontier = next;
+    }
+    let mut leaf_batches = Vec::new();
+    while !reached.is_empty() {
+        let blocked: BTreeSet<_> = reached.iter().flat_map(|&i| graph.edges[i].sources()).collect();
+        let leaves: Vec<_> = reached.iter().copied().filter(|&i| {
+            graph.edges[i].targets().iter().all(|n| !blocked.contains(n))
+        }).collect();
+        if leaves.is_empty() { break; }
+        for index in &leaves { reached.remove(index); }
+        leaf_batches.push(leaves);
+    }
+    ReturnUnblock {
+        dot: format!("bb{}-{}-return-unblock.dot", location.block.index(), location.statement_index),
+        roots,
+        leaf_batches,
+        stalled: reached.into_iter().collect(),
+    }
+}
 #[derive(Serialize)]
 pub struct ViewerStep {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub erased_read_index: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folded_header_origin: Option<(usize, usize)>,
     pub kind: &'static str,
     pub phase: Option<EvalStmtPhase>,
     pub action_index: Option<usize>,
@@ -60,10 +110,30 @@ pub fn place_name(p: Place, locals: &[LocalInfo]) -> String {
     if let Place::Field { .. } = p
         && let Some(field) = locals.get(id.index()).and_then(|local| local.field(p))
     {
+        if matches!(field.projection, LayoutProjection::BoxDeref(())) {
+            return format!("*{}", place_name(field.parent, locals));
+        }
+        if let LayoutProjection::Downcast(v) = field.projection {
+            let variant = field.name.clone().unwrap_or_else(|| v.index().to_string());
+            return format!("{}@{variant}", place_name(field.parent, locals));
+        }
+        if let LayoutProjection::DynamicIndex(index) = field.projection {
+            return format!("{}[{}]", place_name(field.parent, locals),
+                place_name(Place::Local(index), locals));
+        }
+        if let LayoutProjection::ConstantIndex { offset, from_end, .. } = field.projection {
+            let sign = if from_end { "-" } else { "" };
+            return format!("{}[{sign}{offset}]", place_name(field.parent, locals));
+        }
+        if let LayoutProjection::Subslice { from, to, from_end } = field.projection {
+            let sign = if from_end { "-" } else { "" };
+            return format!("{}[{from}..{sign}{to}]", place_name(field.parent, locals));
+        }
+        let LayoutProjection::Field(index) = field.projection else { unreachable!() };
         let name = field
             .name
             .clone()
-            .unwrap_or_else(|| field.index.index().to_string());
+            .unwrap_or_else(|| index.index().to_string());
         return format!("{}.{name}", place_name(field.parent, locals));
     }
     let name = locals
@@ -73,23 +143,29 @@ pub fn place_name(p: Place, locals: &[LocalInfo]) -> String {
     let base = name
         .map(str::to_owned)
         .unwrap_or_else(|| format!("_{}", id.index()));
-    if matches!(p, Place::Deref(_)) {
-        format!("(*{base})")
+    if let Some(parent) = p.deref_parent() {
+        format!("(*{})", place_name(parent, locals))
     } else {
         base
     }
 }
 fn projection_name(p: LifetimeProjection, locals: &[LocalInfo]) -> String {
-    let mut s = format!(
-        "{}|'{}",
-        place_name(Place::Local(p.reference), locals),
-        p.region.index()
-    );
+    let region = if p.operand_region.is_none() && locals[p.reference.index()].is_static_region(p.region) {
+        "static".to_owned()
+    } else {
+        p.region.index().to_string()
+    };
+    let mut s = format!("{}|'{region}", place_name(p.place(), locals));
     if let Some(label) = p.base_label {
-        s.push_str(&format!(" [old @ {} {:?}]", label.location, label.phase));
+        s.push_str(&format!(" [old @ {label}]"));
     }
     if let Some(label) = p.label {
-        s.push_str(&format!(" @ {} {:?}", label.location, label.phase));
+        match label {
+            ProjectionLabel::Before(at) => {
+                s.push_str(&format!(" @ {} {:?}", at.location, at.phase))
+            }
+            ProjectionLabel::Future | ProjectionLabel::BeforeErasedMirPoint { .. } | ProjectionLabel::After { .. } | ProjectionLabel::Loop { .. } => s.push_str(&format!(" @ {label}")),
+        }
     }
     s
 }
@@ -100,16 +176,19 @@ fn node_name(node: Node, locals: &[LocalInfo]) -> String {
             place_name(Place::Local(argument), locals),
             region.index()
         ),
-        Node::PreviousReference {
-            reference,
-            snapshot,
-        } => format!(
-            "{} [old @ {} {:?}]",
-            place_name(Place::Local(reference), locals),
-            snapshot.location,
-            snapshot.phase
-        ),
+        Node::PreviousPlace { place, snapshot } => {
+            format!("{} [old @ {snapshot}]", place_name(place, locals))
+        }
         Node::Place(p) => place_name(p, locals),
+        Node::ConstantProjection(p) => format!(
+            "global {}{}↓'?{}", p.global,
+            p.promoted.map_or_else(String::new, |index| format!(" promoted[{index}]")),
+            p.compiler_region,
+        ),
+        Node::StringProjection(p) => format!(
+            "{} literal #{}↓'?{}{}", if p.bytes { "byte string" } else { "string" }, p.literal, p.compiler_region,
+            p.label.map_or_else(String::new, |label| format!(" @ {label}")),
+        ),
         Node::LifetimeProjection(p) => projection_name(p, locals),
     }
 }
@@ -121,36 +200,57 @@ fn edge_name(edge: &Edge, locals: &[LocalInfo]) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     let kind = match edge {
+        Edge::ProjectionExpansion { .. } => "Lifetime projection expansion",
+        Edge::BorrowExpansion { .. } => "Borrowed field expansion",
         Edge::CallAbstraction { .. } => "Call abstraction",
+        Edge::LocalLoopAbstraction { .. } | Edge::LoopAbstraction { .. }
+        | Edge::ProjectionLoopAbstraction { .. } => "Loop abstraction",
         Edge::InitialBorrowFlow { .. } => "BorrowFlow initial",
         Edge::Borrow {
-            borrow_kind: BorrowKind::Mutable,
+            borrow_kind: BorrowKind::Mutable | BorrowKind::TwoPhaseMutable,
             ..
         } => "Borrow &mut",
         Edge::Borrow { .. } => "Borrow &",
         Edge::Deref { .. } => "Deref",
+        Edge::RawDeref { .. } => "Raw pointer dereference",
+        Edge::Delegation { .. } => "Raw pointer delegation",
+        Edge::ConstantFlow { .. } | Edge::StringFlow { .. } => "BorrowFlow const",
         Edge::BorrowFlow {
             operand: OperandKind::Copy,
             ..
         } => "BorrowFlow copy",
-        Edge::BorrowFlow { .. } => "BorrowFlow move",
+        Edge::BorrowFlow { operand: OperandKind::BorrowOutlives { regions_equal }, .. } =>
+            if *regions_equal { "equals" } else { "outlives" },
+        Edge::BorrowFlow { operand: OperandKind::Future(_), .. } => "BorrowFlow future",
+        Edge::BorrowFlow { operand: OperandKind::Move, .. } => "BorrowFlow move",
+        Edge::BorrowFlow { operand: OperandKind::Unsize { moved: false }, .. } => "BorrowFlow copy with unsize",
+        Edge::BorrowFlow { operand: OperandKind::Unsize { moved: true }, .. } => "BorrowFlow move with unsize",
+        Edge::BorrowFlow { operand: OperandKind::Aggregate {..}, .. } => "BorrowFlow aggregate",
     };
     format!(
         "{kind}: {{{source}}} → {}",
-        node_name(edge.target(), locals)
+        edge.targets()
+            .into_iter()
+            .map(|n| node_name(n, locals))
+            .collect::<Vec<_>>()
+            .join(", ")
     )
 }
-fn path_label(alternatives: &PathAlternatives) -> String {
-    alternatives
+fn path_label(conditions: &ValidityConditions) -> String {
+    conditions
+        .0
         .iter()
-        .map(|path| {
-            path.iter()
-                .map(|edge| format!("bb{}→bb{}", edge.from.index(), edge.to.index()))
+        .map(|branch| {
+            let choices = branch
+                .chosen
+                .iter()
+                .map(|b| format!("bb{b}"))
                 .collect::<Vec<_>>()
-                .join(" ∧ ")
+                .join(" | ");
+            format!("bb{} → {choices}", branch.from)
         })
         .collect::<Vec<_>>()
-        .join(" ∨ ")
+        .join(" ∧ ")
 }
 
 pub fn dot(graph: &Graph, locals: &[LocalInfo], facts: &BodyBorrowckInfo) -> String {
@@ -163,12 +263,14 @@ pub fn dot(graph: &Graph, locals: &[LocalInfo], facts: &BodyBorrowckInfo) -> Str
         .collect();
     for &base in &graph.expanded {
         nodes.insert(Node::Place(base));
-        nodes.extend(locals[base.local().index()].children(base).map(Node::Place));
+        nodes.extend(graph.expanded_children(base, &locals[base.local().index()]).into_iter().map(Node::Place));
     }
+    let mut borrow_nodes = BTreeSet::new();
     for e in &graph.edges {
-        nodes.extend(e.sources());
-        nodes.insert(e.target());
+        borrow_nodes.extend(e.sources());
+        borrow_nodes.extend(e.targets());
     }
+    nodes.extend(borrow_nodes.iter().copied());
     let nodes: Vec<_> = nodes.into_iter().collect();
     let id = |n| format!("n{}", nodes.iter().position(|p| *p == n).unwrap());
     for &node in &nodes {
@@ -178,12 +280,12 @@ pub fn dot(graph: &Graph, locals: &[LocalInfo], facts: &BodyBorrowckInfo) -> Str
                 let cap_name = cap.map(|c| format!("{c:?}")).unwrap_or_else(|| "∅".into());
                 let color = if matches!(cap, None | Some(Capability::Write)) {
                     "gray"
-                } else if matches!(place, Place::Deref(_)) {
+                } else if place.deref_parent().is_some() {
                     "darkgreen"
                 } else {
                     "black"
                 };
-                let style = if matches!(place, Place::Deref(_)) {
+                let style = if place.deref_parent().is_some() {
                     ", style=rounded, penwidth=1.5"
                 } else {
                     ""
@@ -193,7 +295,9 @@ pub fn dot(graph: &Graph, locals: &[LocalInfo], facts: &BodyBorrowckInfo) -> Str
                     format!("color={color}, fontcolor={color}{style}"),
                 )
             }
-            Node::PreviousReference { .. } => (node_name(node, locals), "shape=rect, style=dashed".into()),
+            Node::PreviousPlace { .. } => (node_name(node, locals), "shape=rect, style=dashed".into()),
+            Node::ConstantProjection(_) | Node::StringProjection(_) => (node_name(node, locals),
+                "shape=octagon, color=purple, fontcolor=purple".into()),
             Node::ArgumentProjection { .. } => (node_name(node, locals),
                 "shape=octagon, color=purple, fontcolor=purple, tooltip=\"Caller lifetime projection\"".into()),
             Node::LifetimeProjection(p) => {
@@ -201,19 +305,26 @@ pub fn dot(graph: &Graph, locals: &[LocalInfo], facts: &BodyBorrowckInfo) -> Str
                 // is detail of the snapshot, not another current-phase label.
                 let mut label = projection_name(LifetimeProjection { label: None, ..p }, locals);
                 if let Some(snapshot) = p.label {
-                    label.push_str(&format!(" before {}", snapshot.location));
+                    match snapshot {
+                        ProjectionLabel::Before(at) => label.push_str(&format!(" before {}", at.location)),
+                        ProjectionLabel::Future | ProjectionLabel::BeforeErasedMirPoint { .. } | ProjectionLabel::After { .. } | ProjectionLabel::Loop { .. } => label.push_str(&format!(" {snapshot}")),
+                    }
                 }
-                let region = facts
-                    .reference_regions
-                    .iter()
-                    .find(|r| r.local == p.reference)
-                    .expect("validated reference-region binding");
-                let tooltip = format!(
-                    "{}; ULLBC region '{}; rustc reference-type region '?{}",
-                    projection_name(p, locals),
-                    p.region.index(),
-                    region.region
-                );
+                let tooltip = if p.operand_region.is_none() && locals[p.reference.index()].is_static_region(p.region) {
+                    format!("{}; declared 'static", projection_name(p, locals))
+                } else {
+                    let region = p.operand_region.or_else(|| locals[p.reference.index()].type_regions.iter()
+                        .find(|r| r.body_region == p.region).map(|r| r.compiler_region)
+                        .or_else(|| facts.reference_regions.iter()
+                            .find(|r| r.local == p.reference).map(|r| r.region)))
+                        .expect("validated reference-region binding");
+                    format!(
+                        "{}; ULLBC region '{}; rustc reference-type region '?{}",
+                        projection_name(p, locals),
+                        p.region.index(),
+                        region
+                    )
+                };
                 (
                     label,
                     format!(
@@ -230,7 +341,7 @@ pub fn dot(graph: &Graph, locals: &[LocalInfo], facts: &BodyBorrowckInfo) -> Str
         ));
     }
     for &base in &graph.expanded {
-        for field in locals[base.local().index()].children(base) {
+        for field in graph.expanded_children(base, &locals[base.local().index()]) {
             s.push_str(&format!(
                 "  {} -> {} [color=black, label=\"field\", tooltip=\"owned place expansion\"];\n",
                 id(Node::Place(base)),
@@ -238,6 +349,7 @@ pub fn dot(graph: &Graph, locals: &[LocalInfo], facts: &BodyBorrowckInfo) -> Str
             ));
         }
     }
+    let mut aliases = BTreeSet::new();
     for (index, edge) in graph.edges.iter().enumerate() {
         let (color, label, tooltip) = match edge {
             Edge::Borrow {
@@ -249,15 +361,16 @@ pub fn dot(graph: &Graph, locals: &[LocalInfo], facts: &BodyBorrowckInfo) -> Str
                     l.reserve.block == location.block
                         && l.reserve.statement_index == location.statement_index
                 });
-                let kind = if *borrow_kind == BorrowKind::Mutable {
-                    "Default"
-                } else {
-                    "shared"
+                let kind = match borrow_kind {
+                    BorrowKind::TwoPhaseMutable => "TwoPhaseBorrow",
+                    BorrowKind::Mutable => "Default",
+                    BorrowKind::Shared => "shared",
+                    BorrowKind::FakeShallow => "Fake(Shallow)",
                 };
                 (
                     "orange",
                     loan.map_or_else(
-                        || "shared reborrow".into(),
+                        || if *borrow_kind == BorrowKind::Shared { "shared reborrow".into() } else { "unindexed reborrow".into() },
                         |l| format!("bw{}: {kind} '?{}", l.id, l.region),
                     ),
                     if loan.is_some() {
@@ -265,12 +378,12 @@ pub fn dot(graph: &Graph, locals: &[LocalInfo], facts: &BodyBorrowckInfo) -> Str
                             "ULLBC borrow at {location}; loan and edge region IDs come from rustc"
                         )
                     } else {
-                        format!(
-                            "Shared reborrow at {location}; rustc omits this place from the BorrowSet"
-                        )
+                        format!("Reborrow at {location}; rustc omits this place from the BorrowSet")
                     },
                 )
             }
+            Edge::ProjectionExpansion { .. } => ("green", String::new(), edge_name(edge, locals)),
+            Edge::BorrowExpansion { .. } => ("black", "field".into(), edge_name(edge, locals)),
             Edge::Deref { .. } => (
                 "green",
                 String::new(),
@@ -279,55 +392,67 @@ pub fn dot(graph: &Graph, locals: &[LocalInfo], facts: &BodyBorrowckInfo) -> Str
                     edge_name(edge, locals)
                 ),
             ),
+            Edge::Delegation { .. } => ("darkorange", "delegates".into(), edge_name(edge, locals)),
+            Edge::RawDeref { .. } => ("green", String::new(), edge_name(edge, locals)),
             Edge::CallAbstraction {
                 callee, location, ..
             } => (
                 "darkviolet",
-                format!("call fn#{callee}"),
+                format!("call {callee}"),
                 format!("Signature lifetime dependency at {location}"),
             ),
+            Edge::LocalLoopAbstraction { head, .. } | Edge::LoopAbstraction { head, .. }
+            | Edge::ProjectionLoopAbstraction { head, .. } => ("darkviolet", format!("loop {head}"), edge_name(edge, locals)),
             Edge::InitialBorrowFlow { .. } => (
                 "purple",
                 "InitialBorrows".to_owned(),
                 edge_name(edge, locals),
             ),
+            Edge::ConstantFlow { .. } | Edge::StringFlow { .. } => ("purple", "Const".to_owned(), edge_name(edge, locals)),
+            Edge::BorrowFlow { operand: OperandKind::BorrowOutlives { .. }, .. } =>
+                ("purple", edge_name(edge, locals), edge_name(edge, locals)),
             Edge::BorrowFlow { operand, .. } => {
                 ("purple", format!("{operand:?}"), edge_name(edge, locals))
             }
         };
         let (label, line_style) = if let Some(when) = graph.condition(edge) {
             (format!("{} [{}]", label, path_label(when)), "dashed")
+        } else if matches!(edge, Edge::BorrowFlow { operand: OperandKind::BorrowOutlives { regions_equal: false }, .. }) {
+            (label, "dashed")
         } else {
             (label, "solid")
         };
+        let weight = if matches!(edge, Edge::BorrowFlow { operand: OperandKind::BorrowOutlives { regions_equal: true }, .. }) {
+            ", penwidth=2"
+        } else { "" };
         for source in edge.sources() {
-            s.push_str(&format!(
-                "  {} -> {} [color={color}, style={line_style}, label={}, tooltip={}, class=\"pcg-edge-{index}\"];\n",
+            for target in edge.targets() {
+                s.push_str(&format!(
+                "  {} -> {} [color={color}, style={line_style}{weight}, label={}, tooltip={}, class=\"pcg-edge-{index}\"];\n",
                 id(source),
-                id(edge.target()),
+                id(target),
                 quote(&label),
                 quote(&tooltip)
             ));
-        }
-        // Display-only relation, matching MIR-PCG's materialized alias edges.
-        // An old reference value must not alias the current dereference node.
-        if let Edge::Borrow {
-            borrowed, assigned, ..
-        } = edge
-        {
-            let deref = Node::Place(Place::Deref(assigned.reference));
-            if assigned.base_label.is_none()
-                && graph.condition(edge).is_none()
-                && nodes.contains(&deref)
-            {
-                s.push_str(&format!(
-                    "  {} -> {} [color=grey, style=dashed, tooltip={}];\n",
-                    id(Node::Place(*borrowed)),
-                    id(deref),
-                    quote("Alias derived from the literal borrow; not an additional loan")
-                ));
             }
         }
+        // MIR-PCG's materialized_edges checks the borrow graph for the
+        // dereference of this particular reference value (including its age).
+        if let Edge::Borrow { assigned, .. } = edge {
+            let place = Place::Deref(assigned.reference);
+            let target = assigned.base_label.map_or(Node::Place(place), |snapshot| {
+                Node::PreviousPlace { place, snapshot }
+            });
+            if borrow_nodes.contains(&target) {
+                aliases.insert((edge.sources()[0], target));
+            }
+        }
+    }
+    for (source, target) in aliases {
+        s.push_str(&format!(
+            "  {} -> {} [color=grey, style=dashed, tooltip={}];\n",
+            id(source), id(target), quote("Alias derived from the literal borrow; not an additional loan")
+        ));
     }
     s.push_str("}\n");
     s
@@ -371,13 +496,48 @@ pub fn action_label(action: &Action, locals: &[LocalInfo]) -> String {
         Action::Deallocate { local } => {
             format!("Deallocate {}", place_name(Place::Local(*local), locals))
         }
-        Action::AddEdge { edge } => format!("Add {}", edge_name(edge, locals)),
-        Action::RemoveEdge { edge } => format!("Remove {}", edge_name(edge, locals)),
-        Action::LabelProjection { from, to } => format!(
-            "Relabel {} → {}",
-            projection_name(*from, locals),
-            projection_name(*to, locals)
+        Action::AddEdge { edge: edge @ Edge::Borrow { assigned, .. }, initializes_reference: true } => {
+            format!("Initialize {} (W → E) and add {}", place_name(assigned.place(), locals),
+                    edge_name(edge, locals))
+        }
+        Action::AddEdge { edge, .. } => format!("Add {}", edge_name(edge, locals)),
+        Action::RepackProjection { source, target, snapshot, .. } => format!(
+            "Repack {} @ {snapshot} → {}",
+            projection_name(*source, locals),
+            projection_name(*target, locals),
         ),
+        Action::RemoveEdge { edge } => format!("Remove {}", edge_name(edge, locals)),
+        Action::LabelPlace { place, snapshot } => {
+            format!("Label {} @ {snapshot}", place_name(*place, locals))
+        }
+        Action::MoveProjectedValue { place, additional_places, snapshot } => {
+            if additional_places.is_empty() {
+                format!("Move {} @ {snapshot}", place_name(*place, locals))
+            } else {
+                let sources = std::iter::once(place).chain(additional_places)
+                    .map(|p| place_name(*p, locals)).collect::<Vec<_>>().join(", ");
+                format!("Move {sources} and label {} @ {snapshot}", place_name(*place, locals))
+            }
+        }
+        Action::LabelPlaceForWrite { place, snapshot } => {
+            format!("Label {} before write @ {snapshot}", place_name(*place, locals))
+        }
+        Action::ClearExpansionSourceLabels { place } => {
+            format!("Unlabel FUTURE expansion sources at {}", place_name(*place, locals))
+        }
+        Action::LabelProjection { from, to, postfixes, deref_capability } => {
+            let label = format!("Relabel {} → {}", projection_name(*from, locals), projection_name(*to, locals));
+            if !postfixes.is_empty() {
+                let places = postfixes.iter().map(|p| projection_name(*p, locals)).collect::<Vec<_>>();
+                format!("{label} and its postfix projections ({})", places.join(", "))
+            } else if let Some(capability) = deref_capability {
+                format!("{label} and grant {capability:?} to {}", place_name(from.referent(), locals))
+            } else {
+                label
+            }
+        }
+        Action::UpdateRawDerefCapabilities { pointer, capability } =>
+            format!("Grant {capability:?} to {}", place_name(pointer.pointee(), locals)),
     }
 }
 fn viewer_steps(result: &PointResult, locals: &[LocalInfo]) -> Vec<ViewerStep> {
@@ -387,47 +547,104 @@ fn viewer_steps(result: &PointResult, locals: &[LocalInfo]) -> Vec<ViewerStep> {
         result.location.block.index(),
         result.location.statement_index
     );
+    if let Some(head) = &result.folded_loop_header {
+        append_steps(&mut steps, &head.phases[0].before, &head.phases, locals,
+            &format!("{prefix}-loop-header"), &format!("MIR bb{}[0] falseUnwind · ", head.mir_origin.0), None);
+        for step in &mut steps {
+            step.folded_header_origin = Some(head.mir_origin);
+        }
+    }
+    for (index, read) in result.erased_reads.iter().enumerate() {
+        let (block, statement) = read.mir_origin;
+        let place = read.projected_place.map_or_else(String::new, |p| {
+            format!("({})", place_name(p, locals))
+        });
+        let label = if read.is_place_mention {
+            format!("MIR bb{block}[{statement}] PlaceMention(_{}) · ", read.mir_local)
+        } else {
+            format!("MIR bb{block}[{statement}] FakeRead{place} · ")
+        };
+        append_steps(
+            &mut steps,
+            &read.phases[0].before,
+            &read.phases,
+            locals,
+            &format!("{prefix}-read-{index}"),
+            &label,
+            Some(index),
+        );
+    }
+    append_steps(
+        &mut steps,
+        &result.initial,
+        &result.phases,
+        locals,
+        &prefix,
+        "",
+        None,
+    );
+    steps
+}
+fn append_steps(
+    steps: &mut Vec<ViewerStep>,
+    initial: &Graph,
+    phases: &[PhaseResult],
+    locals: &[LocalInfo],
+    prefix: &str,
+    label_prefix: &str,
+    erased_read_index: Option<usize>,
+) {
     steps.push(ViewerStep {
+        erased_read_index,
+        folded_header_origin: None,
         kind: "initial",
         phase: None,
         action_index: None,
-        label: "initial".into(),
+        label: format!("{label_prefix}initial"),
         dot: format!("{prefix}-initial.dot"),
-        graph: result.initial.clone(),
+        graph: initial.clone(),
     });
-    for phase in &result.phases {
+    for phase in phases {
         let name = serde_json::to_value(phase.phase)
             .unwrap()
             .as_str()
             .unwrap()
             .to_owned();
         for (index, action) in phase.actions.iter().enumerate() {
+            let mut label = action_label(&action.action, locals);
+            if let Some(paths) = &action.condition {
+                label = format!("{label} [{}]", path_label(paths));
+            }
+            if let Some(place) = action.destination_initialization {
+                label = format!("Initialize {} (W → E), then {label}", place_name(place, locals));
+            }
+            if !action.before_action.is_empty() {
+                let prefix = action.before_action.iter().map(|op| action_label(op, locals))
+                    .collect::<Vec<_>>().join(" · ");
+                label = format!("{prefix} · {label}");
+            }
             steps.push(ViewerStep {
+                erased_read_index,
+                folded_header_origin: None,
                 kind: "action",
                 phase: Some(phase.phase),
                 action_index: Some(index),
-                label: match &action.condition {
-                    Some(paths) => format!(
-                        "{} [{}]",
-                        action_label(&action.action, locals),
-                        path_label(paths)
-                    ),
-                    None => action_label(&action.action, locals),
-                },
+                label,
                 dot: format!("{prefix}-{name}-action-{index}.dot"),
                 graph: action.after.clone(),
             });
         }
         steps.push(ViewerStep {
+            erased_read_index,
+            folded_header_origin: None,
             kind: "phase",
             phase: Some(phase.phase),
             action_index: None,
-            label: name.clone(),
+            label: format!("{label_prefix}{name}"),
             dot: format!("{prefix}-{name}.dot"),
             graph: phase.after.clone(),
         });
     }
-    steps
 }
 
 /// Export only after the complete function successfully passes analysis.
@@ -502,6 +719,9 @@ pub fn write_analysis(
             },
         });
         points.push(ViewerPoint {
+            return_unblock: (location.statement_index == block.statements.len()
+                && matches!(block.terminator.kind, charon_lib::ullbc_ast::TerminatorKind::Return))
+                .then(|| return_unblock(location, result.after())),
             statement,
             span,
             steps: viewer_steps(result, &analysis.locals),
@@ -513,7 +733,7 @@ pub fn write_analysis(
         });
     }
     let data = ViewerData {
-        schema_version: 4,
+        schema_version: 5,
         analysis_stage: result.analysis_stage,
         function_id: result.function_id,
         body_fingerprint: result.body_fingerprint.clone(),
@@ -540,6 +760,17 @@ pub fn write_analysis(
     fs::create_dir_all(output)?;
     fs::write(output.join("pcg.json"), serde_json::to_vec(result)?)?;
     for point in &data.points {
+        if let Some(unblock) = &point.return_unblock {
+            let post_main = point.result.after();
+            let mut graph = post_main.clone();
+            graph.edges = unblock.leaf_batches.iter().flatten().chain(&unblock.stalled)
+                .map(|&index| post_main.edges[index].clone()).collect();
+            let endpoints: BTreeSet<_> = graph.edges.iter()
+                .flat_map(|edge| edge.sources().into_iter().chain(edge.targets())).collect();
+            graph.capabilities.retain(|cap| endpoints.contains(&Node::Place(cap.place)));
+            graph.expanded.clear();
+            fs::write(output.join(&unblock.dot), dot(&graph, &data.locals, facts))?;
+        }
         for step in &point.steps {
             fs::write(
                 output.join(&step.dot),

@@ -68,6 +68,13 @@ fn cfg_worklist_preserves_live_borrow_across_an_explicit_goto() {
             statement_index: cut,
         },
         synthetic: true,
+        polonius: None,
+        mir_origin: None,
+        mir_goto_target: None,
+        erased_reads_before: vec![],
+        erased_local_reads: vec![],
+        activates: vec![],
+        pointer_metadata: None,
         before: scope.clone(),
         after: scope,
     });
@@ -132,7 +139,7 @@ fn self_constructed_positive_cases_have_complete_phase_traces() {
 }
 
 #[test]
-fn compiler_scope_actually_guards_loan_release() {
+fn in_scope_and_leaf_reclamation_are_distinct_queries() {
     let (body, mut facts) = fixture("sequential_borrows");
     let analysis = analyze(&body, &facts).unwrap();
     let released = analysis.points.iter().find(|p| p.actions().any(|a|
@@ -151,8 +158,8 @@ fn compiler_scope_actually_guards_loan_release() {
                 }
             ))
     );
-    // Keep the first loan in compiler scope through the second borrow. ULLBC
-    // liveness alone would release it; the new query must prevent obtaining E.
+    // A retained scope entry must be reported faithfully. Like MIR-PCG,
+    // liveness and graph dependencies decide whether the PCG leaf is reclaimed.
     let start = released.location;
     let second = facts.loans[1].reserve;
     for point in &mut facts.points {
@@ -164,8 +171,17 @@ fn compiler_scope_actually_guards_loan_release() {
             point.before.push(0);
         }
     }
-    let error = analyze(&body, &facts).unwrap_err();
-    assert_eq!(error.kind, ErrorKind::CapabilityUnavailable);
+    let replay = analyze(&body, &facts).unwrap();
+    let phase = replay.at(start).unwrap().phase(EvalStmtPhase::PreOperands);
+    assert!(phase.borrowck_queries.iter().any(|q| matches!(
+        q,
+        BorrowckQuery::LoanInScope {
+            loan: 0,
+            result: true,
+            ..
+        }
+    )));
+    assert!(phase.actions.iter().any(|a| matches!(&a.action, Action::RemoveEdge {edge: Edge::Borrow {location, ..}} if *location == facts.loans[0].reserve.into())));
 }
 
 #[test]
@@ -233,8 +249,9 @@ fn branches_and_stable_cycles_reach_a_fixpoint() {
 
 #[test]
 fn an_older_adapter_explicitly_marking_projection_loss_is_rejected() {
-    let (body, facts) = fixture("reborrow");
-    assert!(facts.unsupported.is_some());
+    let (body, mut facts) = fixture("reborrow");
+    assert!(facts.unsupported.is_none());
+    facts.unsupported = Some("borrowck adapter: projection information lost".into());
     assert_eq!(
         analyze(&body, &facts).unwrap_err().kind,
         ErrorKind::Unsupported

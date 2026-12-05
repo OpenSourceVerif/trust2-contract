@@ -82,6 +82,34 @@ where
     TypeOutlives0: T: '_0,
 = <opaque>
 
+fn test_crate::main::{promoted_const}#7() -> &'_ i32
+{
+    let _0: &'0 i32; // return
+    let _1: i32; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = const 100i32
+    _0 = &_1
+    return
+}
+
+fn test_crate::main::{promoted_const}() -> &'_ i32
+{
+    let _0: &'0 i32; // return
+    let _1: i32; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = const 10i32
+    _0 = &_1
+    return
+}
+
+const test_crate::main::{promoted_const}#7: &'_ i32 = test_crate::main::{promoted_const}#7()
+
+const test_crate::main::{promoted_const}: &'_ i32 = test_crate::main::{promoted_const}()
+
 struct test_crate::Super::{vtable}<T> {
   size: usize,
   align: usize,
@@ -1115,6 +1143,34 @@ fn use_lifetime_trait<'a, '_1>(x: &'_1 (dyn LifetimeTrait<Ty = i32> + '_1), y: &
     return
 }
 
+fn test_crate::use_alias::{promoted_const}() -> &'_ i64
+{
+    let _0: &'0 i64; // return
+    let _1: i64; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = const 200i64
+    _0 = &_1
+    return
+}
+
+const test_crate::use_alias::{promoted_const}: &'_ i64 = test_crate::use_alias::{promoted_const}()
+
+fn test_crate::use_alias::{promoted_const}#1() -> &'_ i32
+{
+    let _0: &'0 i32; // return
+    let _1: i32; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = const 100i32
+    _0 = &_1
+    return
+}
+
+const test_crate::use_alias::{promoted_const}#1: &'_ i32 = test_crate::use_alias::{promoted_const}#1()
+
 // Full name: test_crate::use_alias
 fn use_alias<'_0>(x: &'_0 (dyn Both32And64 + '_0))
 {
@@ -1128,25 +1184,7 @@ fn use_alias<'_0>(x: &'_0 (dyn Both32And64 + '_0))
     let _7: &'12 i64; // anonymous local
     let _8: &'13 i64; // anonymous local
     let _9: &'14 i32; // anonymous local
-    let _10: &'16 i32; // anonymous local
-    let _11: &'17 i64; // anonymous local
-    let _12: &'23 i32; // anonymous local
-    let _13: i32; // anonymous local
-    let _14: &'24 i64; // anonymous local
-    let _15: i64; // anonymous local
 
-    storage_live(_11)
-    storage_live(_14)
-    storage_live(_15)
-    _15 = const 200i64
-    _14 = &_15
-    _11 = move _14
-    storage_live(_10)
-    storage_live(_12)
-    storage_live(_13)
-    _13 = const 100i32
-    _12 = &_13
-    _10 = move _12
     storage_live(_0)
     storage_live(_8)
     storage_live(_9)
@@ -1156,12 +1194,12 @@ fn use_alias<'_0>(x: &'_0 (dyn Both32And64 + '_0))
     _3 = &(*x) with_metadata(copy x.metadata)
     storage_live(_4)
     storage_live(_5)
-    _9 = move _10
+    _9 = copy test_crate::use_alias::{promoted_const}#1
     _5 = &(*_9)
     _4 = &(*_5)
     storage_live(_6)
     storage_live(_7)
-    _8 = move _11
+    _8 = copy test_crate::use_alias::{promoted_const}
     _7 = &(*_8)
     _6 = &(*_7)
     _2 = (copy ((*_3.metadata)).method_both_operate)(move _3, move _4, move _6)
@@ -1179,14 +1217,106 @@ fn use_alias<'_0>(x: &'_0 (dyn Both32And64 + '_0))
     storage_dead(_9)
     storage_dead(_8)
     storage_dead(x)
-    storage_dead(_15)
-    storage_dead(_14)
-    storage_dead(_13)
-    storage_dead(_12)
-    storage_dead(_11)
-    storage_dead(_10)
     return
 }
+
+fn test_crate::main::{promoted_const}#1() -> &'_ i32
+{
+    let _0: &'0 i32; // return
+    let _1: i32; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = const 10i32
+    _0 = &_1
+    return
+}
+
+const test_crate::main::{promoted_const}#1: &'_ i32 = test_crate::main::{promoted_const}#1()
+
+fn test_crate::main::{promoted_const}#2() -> &'_ i32
+{
+    let _0: &'0 i32; // return
+    let _1: i32; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = const 42i32
+    _0 = &_1
+    return
+}
+
+const test_crate::main::{promoted_const}#2: &'_ i32 = test_crate::main::{promoted_const}#2()
+
+fn test_crate::main::{promoted_const}#3() -> &'_ i64
+{
+    let _0: &'0 i64; // return
+    let _1: i64; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = const 200i64
+    _0 = &_1
+    return
+}
+
+const test_crate::main::{promoted_const}#3: &'_ i64 = test_crate::main::{promoted_const}#3()
+
+fn test_crate::main::{promoted_const}#4() -> &'_ i32
+{
+    let _0: &'0 i32; // return
+    let _1: i32; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = const 100i32
+    _0 = &_1
+    return
+}
+
+const test_crate::main::{promoted_const}#4: &'_ i32 = test_crate::main::{promoted_const}#4()
+
+fn test_crate::main::{promoted_const}#5() -> &'_ i32
+{
+    let _0: &'0 i32; // return
+    let _1: i32; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = const 42i32
+    _0 = &_1
+    return
+}
+
+const test_crate::main::{promoted_const}#5: &'_ i32 = test_crate::main::{promoted_const}#5()
+
+fn test_crate::main::{promoted_const}#6() -> &'_ i32
+{
+    let _0: &'0 i32; // return
+    let _1: i32; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = const 42i32
+    _0 = &_1
+    return
+}
+
+const test_crate::main::{promoted_const}#6: &'_ i32 = test_crate::main::{promoted_const}#6()
+
+fn test_crate::main::{promoted_const}#8() -> &'_ i32
+{
+    let _0: &'0 i32; // return
+    let _1: i32; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = const 42i32
+    _0 = &_1
+    return
+}
+
+const test_crate::main::{promoted_const}#8: &'_ i32 = test_crate::main::{promoted_const}#8()
 
 // Full name: test_crate::main
 fn main()
@@ -1277,40 +1407,7 @@ fn main()
     let _83: &'110 i32; // anonymous local
     let _84: &'111 i32; // anonymous local
     let _85: &'112 i32; // anonymous local
-    let _86: &'113 i32; // anonymous local
-    let _87: &'140 i32; // anonymous local
-    let _88: &'143 i32; // anonymous local
-    let _89: &'158 i32; // anonymous local
-    let _90: &'162 i32; // anonymous local
-    let _91: &'163 i64; // anonymous local
-    let _92: &'169 i32; // anonymous local
-    let _93: &'175 i32; // anonymous local
-    let _94: &'180 i32; // anonymous local
-    let _95: &'188 i32; // anonymous local
-    let _96: i32; // anonymous local
-    let _97: &'189 i32; // anonymous local
-    let _98: i32; // anonymous local
-    let _99: &'190 i32; // anonymous local
-    let _100: i32; // anonymous local
-    let _101: &'191 i32; // anonymous local
-    let _102: i32; // anonymous local
-    let _103: &'192 i32; // anonymous local
-    let _104: i32; // anonymous local
-    let _105: &'193 i64; // anonymous local
-    let _106: i64; // anonymous local
-    let _107: &'194 i32; // anonymous local
-    let _108: i32; // anonymous local
-    let _109: &'195 i32; // anonymous local
-    let _110: i32; // anonymous local
-    let _111: &'196 i32; // anonymous local
-    let _112: i32; // anonymous local
 
-    storage_live(_86)
-    storage_live(_95)
-    storage_live(_96)
-    _96 = const 42i32
-    _95 = &_96
-    _86 = move _95
     storage_live(_0)
     storage_live(_77)
     storage_live(_78)
@@ -1325,7 +1422,7 @@ fn main()
     storage_live(x)
     storage_live(_2)
     storage_live(_3)
-    _85 = move _86
+    _85 = copy test_crate::main::{promoted_const}#8
     _3 = &(*_85)
     _2 = &(*_3)
     x = unsize_cast<&'6 i32, &'114 (dyn Checkable<i32> + '115), &impl_Checkable_i32_for_i32::{vtable}>(move _2)
@@ -1436,33 +1533,6 @@ fn main()
             storage_dead(_33)
             storage_dead(_32)
             storage_dead(kind_31)
-            storage_dead(_112)
-            storage_dead(_111)
-            storage_dead(_110)
-            storage_dead(_109)
-            storage_dead(_108)
-            storage_dead(_107)
-            storage_dead(_106)
-            storage_dead(_105)
-            storage_dead(_104)
-            storage_dead(_103)
-            storage_dead(_102)
-            storage_dead(_101)
-            storage_dead(_100)
-            storage_dead(_99)
-            storage_dead(_98)
-            storage_dead(_97)
-            storage_dead(_96)
-            storage_dead(_95)
-            storage_dead(_94)
-            storage_dead(_93)
-            storage_dead(_92)
-            storage_dead(_91)
-            storage_dead(_90)
-            storage_dead(_89)
-            storage_dead(_88)
-            storage_dead(_87)
-            storage_dead(_86)
             unwind_terminate
         storage_dead(_85)
         storage_dead(_84)
@@ -1515,33 +1585,6 @@ fn main()
             storage_dead(_33)
             storage_dead(_32)
             storage_dead(kind_31)
-            storage_dead(_112)
-            storage_dead(_111)
-            storage_dead(_110)
-            storage_dead(_109)
-            storage_dead(_108)
-            storage_dead(_107)
-            storage_dead(_106)
-            storage_dead(_105)
-            storage_dead(_104)
-            storage_dead(_103)
-            storage_dead(_102)
-            storage_dead(_101)
-            storage_dead(_100)
-            storage_dead(_99)
-            storage_dead(_98)
-            storage_dead(_97)
-            storage_dead(_96)
-            storage_dead(_95)
-            storage_dead(_94)
-            storage_dead(_93)
-            storage_dead(_92)
-            storage_dead(_91)
-            storage_dead(_90)
-            storage_dead(_89)
-            storage_dead(_88)
-            storage_dead(_87)
-            storage_dead(_86)
             unwind_terminate
         conditional_drop[drop_glue<'127>] _15
         ↳⚡ storage_dead(_85)
@@ -1567,33 +1610,6 @@ fn main()
             storage_dead(_33)
             storage_dead(_32)
             storage_dead(kind_31)
-            storage_dead(_112)
-            storage_dead(_111)
-            storage_dead(_110)
-            storage_dead(_109)
-            storage_dead(_108)
-            storage_dead(_107)
-            storage_dead(_106)
-            storage_dead(_105)
-            storage_dead(_104)
-            storage_dead(_103)
-            storage_dead(_102)
-            storage_dead(_101)
-            storage_dead(_100)
-            storage_dead(_99)
-            storage_dead(_98)
-            storage_dead(_97)
-            storage_dead(_96)
-            storage_dead(_95)
-            storage_dead(_94)
-            storage_dead(_93)
-            storage_dead(_92)
-            storage_dead(_91)
-            storage_dead(_90)
-            storage_dead(_89)
-            storage_dead(_88)
-            storage_dead(_87)
-            storage_dead(_86)
             unwind_terminate
         storage_dead(_85)
         storage_dead(_84)
@@ -1647,33 +1663,6 @@ fn main()
                 storage_dead(_33)
                 storage_dead(_32)
                 storage_dead(kind_31)
-                storage_dead(_112)
-                storage_dead(_111)
-                storage_dead(_110)
-                storage_dead(_109)
-                storage_dead(_108)
-                storage_dead(_107)
-                storage_dead(_106)
-                storage_dead(_105)
-                storage_dead(_104)
-                storage_dead(_103)
-                storage_dead(_102)
-                storage_dead(_101)
-                storage_dead(_100)
-                storage_dead(_99)
-                storage_dead(_98)
-                storage_dead(_97)
-                storage_dead(_96)
-                storage_dead(_95)
-                storage_dead(_94)
-                storage_dead(_93)
-                storage_dead(_92)
-                storage_dead(_91)
-                storage_dead(_90)
-                storage_dead(_89)
-                storage_dead(_88)
-                storage_dead(_87)
-                storage_dead(_86)
                 unwind_terminate
             storage_dead(_85)
             storage_dead(_84)
@@ -1765,17 +1754,11 @@ fn main()
             storage_dead(_32)
             storage_dead(kind_31)
             unwind_continue
-        storage_live(_87)
-        storage_live(_97)
-        storage_live(_98)
-        _98 = const 100i32
-        _97 = &_98
-        _87 = move _97
         storage_dead(_22)
         storage_dead(_21)
         _19 = &_20
         storage_live(_25)
-        _84 = move _87
+        _84 = copy test_crate::main::{promoted_const}#7
         _25 = &(*_84)
         _18 = (move _19, move _25)
         storage_dead(_25)
@@ -1831,41 +1814,8 @@ fn main()
             storage_dead(_33)
             storage_dead(_32)
             storage_dead(kind_31)
-            storage_dead(_112)
-            storage_dead(_111)
-            storage_dead(_110)
-            storage_dead(_109)
-            storage_dead(_108)
-            storage_dead(_107)
-            storage_dead(_106)
-            storage_dead(_105)
-            storage_dead(_104)
-            storage_dead(_103)
-            storage_dead(_102)
-            storage_dead(_101)
-            storage_dead(_100)
-            storage_dead(_99)
-            storage_dead(_98)
-            storage_dead(_97)
-            storage_dead(_96)
-            storage_dead(_95)
-            storage_dead(_94)
-            storage_dead(_93)
-            storage_dead(_92)
-            storage_dead(_91)
-            storage_dead(_90)
-            storage_dead(_89)
-            storage_dead(_88)
-            storage_dead(_87)
-            storage_dead(_86)
             panic(core::panicking::assert_failed)
         }
-        storage_live(_88)
-        storage_live(_99)
-        storage_live(_100)
-        _100 = const 42i32
-        _99 = &_100
-        _88 = move _99
         storage_dead(_30)
         storage_dead(_29)
         storage_dead(_28)
@@ -1880,7 +1830,7 @@ fn main()
         storage_live(_40)
         storage_live(_41)
         storage_live(_42)
-        _83 = move _88
+        _83 = copy test_crate::main::{promoted_const}#6
         _42 = &(*_83)
         _41 = &(*_42)
         _40 = to_dyn_obj<'145, i32>[{built_in impl Sized for i32}, impl_NoParam_for_i32](move _41)
@@ -1942,30 +1892,12 @@ fn main()
             storage_dead(_32)
             storage_dead(kind_31)
             unwind_continue
-        storage_live(_91)
-        storage_live(_105)
-        storage_live(_106)
-        _106 = const 200i64
-        _105 = &_106
-        _91 = move _105
-        storage_live(_90)
-        storage_live(_103)
-        storage_live(_104)
-        _104 = const 100i32
-        _103 = &_104
-        _90 = move _103
-        storage_live(_89)
-        storage_live(_101)
-        storage_live(_102)
-        _102 = const 42i32
-        _101 = &_102
-        _89 = move _101
         storage_dead(_44)
         storage_dead(_43)
         storage_live(a)
         storage_live(_46)
         storage_live(_47)
-        _82 = move _89
+        _82 = copy test_crate::main::{promoted_const}#5
         _47 = &(*_82)
         _46 = &(*_47)
         a = unsize_cast<&'68 i32, &'159 (dyn Both32And64 + '160), &impl_Both32And64_for_i32::{vtable}>(move _46)
@@ -1976,12 +1908,12 @@ fn main()
         _49 = &(*a) with_metadata(copy a.metadata)
         storage_live(_50)
         storage_live(_51)
-        _81 = move _90
+        _81 = copy test_crate::main::{promoted_const}#4
         _51 = &(*_81)
         _50 = &(*_51)
         storage_live(_52)
         storage_live(_53)
-        _80 = move _91
+        _80 = copy test_crate::main::{promoted_const}#3
         _53 = &(*_80)
         _52 = &(*_53)
         _48 = (copy ((*_49.metadata)).method_both_operate)(move _49, move _50, move _52)
@@ -2009,18 +1941,6 @@ fn main()
             storage_dead(_32)
             storage_dead(kind_31)
             unwind_continue
-        storage_live(_93)
-        storage_live(_109)
-        storage_live(_110)
-        _110 = const 10i32
-        _109 = &_110
-        _93 = move _109
-        storage_live(_92)
-        storage_live(_107)
-        storage_live(_108)
-        _108 = const 42i32
-        _107 = &_108
-        _92 = move _107
         storage_dead(_52)
         storage_dead(_50)
         storage_dead(_49)
@@ -2030,7 +1950,7 @@ fn main()
         storage_live(b)
         storage_live(_55)
         storage_live(_56)
-        _79 = move _92
+        _79 = copy test_crate::main::{promoted_const}#2
         _56 = &(*_79)
         _55 = &(*_56)
         b = unsize_cast<&'82 i32, &'170 (dyn LifetimeTrait<Ty = i32> + '171), &impl_LifetimeTrait_for_i32::{vtable}>(move _55)
@@ -2046,7 +1966,7 @@ fn main()
         storage_dead(_61)
         storage_live(_62)
         storage_live(_63)
-        _78 = move _93
+        _78 = copy test_crate::main::{promoted_const}#1
         _63 = &(*_78)
         _62 = &(*_63)
         _59 = use_lifetime_trait<'178, '179>(move _60, move _62)
@@ -2074,17 +1994,11 @@ fn main()
             storage_dead(_32)
             storage_dead(kind_31)
             unwind_continue
-        storage_live(_94)
-        storage_live(_111)
-        storage_live(_112)
-        _112 = const 10i32
-        _111 = &_112
-        _94 = move _111
         storage_dead(_62)
         storage_dead(_60)
         _58 = &(*_59)
         storage_live(_64)
-        _77 = move _94
+        _77 = copy test_crate::main::{promoted_const}
         _64 = &(*_77)
         _57 = (move _58, move _64)
         storage_dead(_64)
@@ -2140,33 +2054,6 @@ fn main()
             storage_dead(_33)
             storage_dead(_32)
             storage_dead(kind_31)
-            storage_dead(_112)
-            storage_dead(_111)
-            storage_dead(_110)
-            storage_dead(_109)
-            storage_dead(_108)
-            storage_dead(_107)
-            storage_dead(_106)
-            storage_dead(_105)
-            storage_dead(_104)
-            storage_dead(_103)
-            storage_dead(_102)
-            storage_dead(_101)
-            storage_dead(_100)
-            storage_dead(_99)
-            storage_dead(_98)
-            storage_dead(_97)
-            storage_dead(_96)
-            storage_dead(_95)
-            storage_dead(_94)
-            storage_dead(_93)
-            storage_dead(_92)
-            storage_dead(_91)
-            storage_dead(_90)
-            storage_dead(_89)
-            storage_dead(_88)
-            storage_dead(_87)
-            storage_dead(_86)
             panic(core::panicking::assert_failed)
         }
         storage_dead(_69)
@@ -2207,33 +2094,6 @@ fn main()
         storage_dead(_33)
         storage_dead(_32)
         storage_dead(kind_31)
-        storage_dead(_112)
-        storage_dead(_111)
-        storage_dead(_110)
-        storage_dead(_109)
-        storage_dead(_108)
-        storage_dead(_107)
-        storage_dead(_106)
-        storage_dead(_105)
-        storage_dead(_104)
-        storage_dead(_103)
-        storage_dead(_102)
-        storage_dead(_101)
-        storage_dead(_100)
-        storage_dead(_99)
-        storage_dead(_98)
-        storage_dead(_97)
-        storage_dead(_96)
-        storage_dead(_95)
-        storage_dead(_94)
-        storage_dead(_93)
-        storage_dead(_92)
-        storage_dead(_91)
-        storage_dead(_90)
-        storage_dead(_89)
-        storage_dead(_88)
-        storage_dead(_87)
-        storage_dead(_86)
         return
     }
     storage_dead(_11)
@@ -2262,33 +2122,6 @@ fn main()
             storage_dead(_33)
             storage_dead(_32)
             storage_dead(kind_31)
-            storage_dead(_112)
-            storage_dead(_111)
-            storage_dead(_110)
-            storage_dead(_109)
-            storage_dead(_108)
-            storage_dead(_107)
-            storage_dead(_106)
-            storage_dead(_105)
-            storage_dead(_104)
-            storage_dead(_103)
-            storage_dead(_102)
-            storage_dead(_101)
-            storage_dead(_100)
-            storage_dead(_99)
-            storage_dead(_98)
-            storage_dead(_97)
-            storage_dead(_96)
-            storage_dead(_95)
-            storage_dead(_94)
-            storage_dead(_93)
-            storage_dead(_92)
-            storage_dead(_91)
-            storage_dead(_90)
-            storage_dead(_89)
-            storage_dead(_88)
-            storage_dead(_87)
-            storage_dead(_86)
             unwind_terminate
         storage_dead(_85)
         storage_dead(_84)
@@ -2366,33 +2199,6 @@ fn main()
     storage_dead(_33)
     storage_dead(_32)
     storage_dead(kind_31)
-    storage_dead(_112)
-    storage_dead(_111)
-    storage_dead(_110)
-    storage_dead(_109)
-    storage_dead(_108)
-    storage_dead(_107)
-    storage_dead(_106)
-    storage_dead(_105)
-    storage_dead(_104)
-    storage_dead(_103)
-    storage_dead(_102)
-    storage_dead(_101)
-    storage_dead(_100)
-    storage_dead(_99)
-    storage_dead(_98)
-    storage_dead(_97)
-    storage_dead(_96)
-    storage_dead(_95)
-    storage_dead(_94)
-    storage_dead(_93)
-    storage_dead(_92)
-    storage_dead(_91)
-    storage_dead(_90)
-    storage_dead(_89)
-    storage_dead(_88)
-    storage_dead(_87)
-    storage_dead(_86)
     panic(core::panicking::panic)
 }
 

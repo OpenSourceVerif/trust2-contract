@@ -12,6 +12,16 @@ impl TransformPass for Transform {
                 Body::Unstructured(body) => {
                     let mut facts = crate::transform::borrowck::take(ctx, body);
                     if let Some(info) = facts.as_mut() {
+                        crate::transform::borrowck::move_erased_reads(info, |mut p| {
+                            let statements = &body.body[p.block].statements;
+                            while statements
+                                .get(p.statement_index)
+                                .is_some_and(|s| s.kind.is_nop())
+                            {
+                                p.statement_index += 1;
+                            }
+                            p
+                        });
                         crate::transform::borrowck::remap(info, |mut p| {
                             let block = &body.body[p.block];
                             if block

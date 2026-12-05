@@ -97,6 +97,14 @@ pub enum ProjectionElem {
         #[drive(skip)]
         from_end: bool,
     },
+    /// A constant MIR index, with the minimum length proved by the pattern.
+    ConstantIndex {
+        offset: Box<Operand>,
+        #[drive(skip)]
+        min_length: u64,
+        #[drive(skip)]
+        from_end: bool,
+    },
 }
 
 #[derive(
