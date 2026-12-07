@@ -1,6 +1,8 @@
 //! Integration tests for pre-borrowck specification extraction, host erasure, and anchor legality.
 use assert_cmd::prelude::CommandCargoExt;
-use charon_lib::{ast::*, export::CrateData, options::SerializationFormat, ullbc_ast as u};
+use charon_lib::{
+    ast::*, export::CrateData, llbc_ast as l, options::SerializationFormat, ullbc_ast as u,
+};
 use std::{fs, process::Command};
 
 mod util;
@@ -18,6 +20,7 @@ pub mod internal {
     }
     pub fn contract_assert<T: FnOnce() -> bool>(_: T) {}
     pub fn contract_assume<T: FnOnce() -> bool>(_: T) {}
+    pub fn loop_invariant<T: FnOnce() -> bool>(_: T) {}
     pub fn forall<T, U: FnOnce(T) -> bool>(_: U) -> bool { true }
     pub fn exists<T, U: FnOnce(T) -> bool>(_: U) -> bool { true }
     pub fn implies(_: bool, _: bool) -> bool { true }
@@ -83,6 +86,79 @@ fn expect_err_containing(code: &str, expected_substring: &str) {
             "expected error containing `{expected_substring}`, got:\n{stderr}"
         ),
     }
+}
+
+#[test]
+fn loop_invariants_stay_at_their_own_heads() {
+    let krate = expect_ok(
+        r#"
+        pub fn count(n: u32) {
+            let mut i = 0;
+            'outer: while {
+                { internal::anchor(0); internal::loop_invariant(|| i <= n); }
+                i < n
+            } {
+                let mut j = 0;
+                loop {
+                    { internal::anchor(0); internal::loop_invariant(|| j <= i); }
+                    if j == i { break; }
+                    j += 1;
+                    if j == 1 { continue; }
+                }
+                i += 1;
+                if i == 1 { continue 'outer; }
+            }
+            loop {
+                { internal::anchor(0); internal::loop_invariant(|| i <= n); }
+                break;
+            }
+        }
+        "#,
+    );
+    let body = krate
+        .fun_decls
+        .iter()
+        .find(|f| {
+            f.item_meta
+                .name
+                .name
+                .last()
+                .is_some_and(|e| e.as_ident().is_some_and(|(s, _)| s == "count"))
+        })
+        .expect("count function");
+    let Body::Structured(body) = &body.body else {
+        panic!("expected LLBC")
+    };
+    let mut invariants = Vec::new();
+    let mut entry_assertions = Vec::new();
+    body.body.clone().visit_statements(|stmt| match &stmt.kind {
+        l::StatementKind::Loop(block) => {
+            let first = block.statements.iter().find(|stmt| {
+                !matches!(
+                    stmt.kind,
+                    l::StatementKind::StorageLive(_)
+                        | l::StatementKind::StorageDead(_)
+                        | l::StatementKind::PlaceMention(_)
+                        | l::StatementKind::Nop
+                )
+            });
+            if let Some(l::StatementKind::ContractAssert {
+                kind: ContractAssertKind::LoopInvariant,
+                spec_closure_id,
+            }) = first.map(|stmt| &stmt.kind)
+            {
+                invariants.push(*spec_closure_id);
+            }
+        }
+        l::StatementKind::ContractAssert {
+            kind: ContractAssertKind::Assert,
+            spec_closure_id,
+        } => entry_assertions.push(*spec_closure_id),
+        _ => {}
+    });
+    assert_eq!(invariants.len(), 2);
+    assert_ne!(invariants[0], invariants[1]);
+    assert_eq!(entry_assertions.len(), 1);
 }
 
 #[test]
