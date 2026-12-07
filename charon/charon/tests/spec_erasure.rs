@@ -18,6 +18,7 @@ pub mod internal {
     }
     pub fn contract_assert<T: FnOnce() -> bool>(_: T) {}
     pub fn contract_assume<T: FnOnce() -> bool>(_: T) {}
+    pub fn split_case<T: FnOnce() -> bool>(_: T) {}
     pub fn forall<T, U: FnOnce(T) -> bool>(_: U) -> bool { true }
     pub fn exists<T, U: FnOnce(T) -> bool>(_: U) -> bool { true }
     pub fn implies(_: bool, _: bool) -> bool { true }
@@ -823,4 +824,61 @@ fn spec_bodies_strip_all_implicit_drops_and_reject_explicit_drop() -> anyhow::Re
     );
 
     Ok(())
+}
+
+#[test]
+fn split_case_preserves_the_inline_capture_and_rejects_moved_places() {
+    let krate = expect_ok(
+        r#"
+        pub fn sign(x: i32) -> bool {
+            let positive = x > 0;
+            {
+                internal::anchor(0);
+                internal::split_case(|| positive);
+            }
+            positive
+        }
+        "#,
+    );
+    let fun = krate
+        .fun_decls
+        .iter()
+        .find(|f| {
+            f.item_meta
+                .name
+                .name
+                .last()
+                .is_some_and(|elem| elem.as_ident().is_some_and(|(name, _)| name == "sign"))
+        })
+        .expect("sign function");
+    let body = fun.body.as_structured().unwrap();
+    let closures: Vec<_> = body
+        .body
+        .statements
+        .iter()
+        .filter_map(|stmt| match &stmt.kind {
+            charon_lib::llbc_ast::StatementKind::ContractAssert {
+                kind,
+                spec_closure_id,
+            } if kind.to_string() == "split_case" => Some(*spec_closure_id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(closures.len(), 1);
+    assert_eq!(krate.spec_closures[closures[0]].captures.elem_count(), 1);
+
+    expect_err_containing(
+        r#"
+        pub struct NonCopy(pub i32);
+        pub fn invalid(p: NonCopy) {
+            let moved = p;
+            {
+                internal::anchor(0);
+                internal::split_case(|| p.0 >= 0);
+            }
+            let _ = moved.0;
+        }
+        "#,
+        "moved",
+    );
 }
