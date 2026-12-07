@@ -4,7 +4,7 @@
 
 语句标注描述函数体内某个位置的条件。
 
-{{#syntax ContractStatement}}
+{{#syntax ContractStatement Instantiation}}
 
 {{#rule contract.statement.intro}}
 
@@ -26,6 +26,24 @@ pub fn check(x: u8) {
 ```
 
 断言可以由前面的假设推出。这不证明每次调用 `check` 时都有 `x < 16`。
+
+
+## 量词实例化
+
+`instantiate!(|i: T| P; value);` 要求在标注处证明谓词 `P` 在 `value` 处的实例。标注显式给出谓词和一个带类型的绑定。实参按绑定类型检查，谓词须为布尔表达式。绑定的作用域为谓词，实参按外层作用域解析。
+
+宏将实参绑定到局部变量，再用 `contract_assert!` 建立这一实例。证明可以利用当前位置已有的全称条件和其他事实。证明通过后，后续规约可使用这一实例。普通构建会擦除标注。
+
+```rust,ignore
+use trust2_contract::prelude::*;
+
+#[precondition(forall!(|i: i32| i != x || i >= 0))]
+#[postcondition(|r| r >= 0)]
+pub fn nonnegative(x: i32) -> i32 {
+    instantiate!(|i: i32| i != x || i >= 0; x);
+    x
+}
+```
 
 {{#rule contract.statement.boundary}}
 

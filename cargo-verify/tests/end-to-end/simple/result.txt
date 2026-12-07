@@ -2,6 +2,7 @@ exit status: ExitStatus(unix_wait_status(0))
 
 [simple]
 max''_simple: ✅
+nonnegative_from_quantifier''_simple: ✅
 square''_simple: ✅
 strict_sub''_simple: ✅
 

@@ -25,6 +25,12 @@ pub fn contract_assume(_expr: TokenStream) -> TokenStream {
     TokenStream::new()
 }
 
+/// Checks an instance of a quantified predicate at the current program point.
+#[proc_macro]
+pub fn instantiate(_input: TokenStream) -> TokenStream {
+    TokenStream::new()
+}
+
 #[proc_macro]
 pub fn forall(_expr: TokenStream) -> TokenStream {
     TokenStream::new()

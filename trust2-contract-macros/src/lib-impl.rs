@@ -27,6 +27,12 @@ pub fn contract_assume(expr: TokenStream) -> TokenStream {
     r#impl::contract_assume(expr.into()).into()
 }
 
+/// Checks an instance of a quantified predicate at the current program point.
+#[proc_macro]
+pub fn instantiate(input: TokenStream) -> TokenStream {
+    r#impl::instantiate(input.into()).into()
+}
+
 #[proc_macro]
 pub fn forall(expr: TokenStream) -> TokenStream {
     r#impl::forall(expr.into()).into()

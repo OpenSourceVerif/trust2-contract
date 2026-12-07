@@ -130,6 +130,17 @@ pub fn contract_assume(expr: TokenStream) -> TokenStream {
     }
 }
 
+pub fn instantiate(input: TokenStream) -> TokenStream {
+    let parse::Instantiation { name, ty, predicate, witness } =
+        parse_macro_input!(input as parse::Instantiation);
+    contract_assert(quote! {
+        {
+            let #name: #ty = #witness;
+            #predicate
+        }
+    })
+}
+
 pub fn forall(expr: TokenStream) -> TokenStream {
     let crate_name_ident = crate_name_ident();
     let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
@@ -258,6 +269,33 @@ mod tests {
             parse::<File>(expect).unwrap(),
             parse::<File>(result).unwrap(),
         );
+    }
+
+    #[test]
+    fn instantiate_checks_the_instance_at_the_assertion_anchor() {
+        let result = instantiate(quote! { |i: u32| i >= lower; i + 1; });
+        let expected: Expr = parse_quote! {
+            {
+                ::trust2_contract::internal::anchor(0);
+                ::trust2_contract::internal::contract_assert(|| {
+                    let i: u32 = i + 1;
+                    i >= lower
+                });
+            }
+        };
+        assert_eq!(parse::<Expr>(result).unwrap(), expected);
+    }
+
+    #[test]
+    fn instantiate_requires_one_typed_binder_and_a_witness() {
+        for input in [
+            quote! { |i| i >= 0; x },
+            quote! { |i: u32, j: u32| i == j; x },
+            quote! { |i: u32| i >= 0; },
+            quote! { |i: u32| i >= 0; x; y },
+        ] {
+            assert!(instantiate(input).to_string().contains("compile_error"),);
+        }
     }
 
     #[test]
