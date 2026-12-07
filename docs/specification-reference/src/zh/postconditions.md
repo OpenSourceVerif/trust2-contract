@@ -18,7 +18,7 @@
 
 ## 分号列表
 
-`#[postcondition(|r| P; Q;)]` 中的条件共享返回值绑定 `r`。列表至少有一个条件，末尾分号可省略。每项是一个 Rust 布尔表达式，列表按书写顺序短路求值，等价于 `#[postcondition(|r| (P) && (Q))]`。表达式内部代码块的分号仍按 Rust 规则解释。
+`#[postcondition(|r| P; Q;)]` 中的条件共享返回值绑定 `r`。列表至少有一个条件，末尾分号可省略。列表可包含布尔表达式和[局部绑定](expressions.md#条件列表中的绑定)。仅含布尔表达式时，列表按书写顺序短路求值，等价于 `#[postcondition(|r| (P) && (Q))]`。表达式内部代码块的分号仍按 Rust 规则解释。
 
 ```rust,ignore
 #[postcondition(|r| r >= a; r >= b;)]
