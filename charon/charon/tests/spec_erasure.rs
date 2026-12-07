@@ -12,6 +12,7 @@ pub mod internal {
     pub fn entry() {}
     pub fn anchor(_: u32) {}
     pub fn precondition<T: FnOnce() -> bool>(_: T) {}
+    pub fn trusted<T: FnOnce() -> bool>(_: T) {}
     pub fn postcondition<T, U: FnOnce(T) -> bool>(_: U) {}
     pub trait TypeInvariant {
         fn invariant(&self) -> bool;
@@ -823,4 +824,47 @@ fn spec_bodies_strip_all_implicit_drops_and_reject_explicit_drop() -> anyhow::Re
     );
 
     Ok(())
+}
+
+#[test]
+fn trusted_marker_preserves_precondition_and_postcondition() {
+    let krate = expect_ok(
+        r#"
+        pub fn trusted_body(x: i32) -> i32 {
+            {
+                internal::entry();
+                internal::precondition(|| x >= 0);
+            }
+            {
+                internal::entry();
+                internal::trusted(|| true);
+            }
+            {
+                internal::entry();
+                internal::postcondition::<i32, _>(|r| r == x);
+            }
+            x
+        }
+        "#,
+    );
+
+    let fun = krate
+        .fun_decls
+        .iter()
+        .find(|f| {
+            f.item_meta.name.name.last().is_some_and(|elem| {
+                elem.as_ident()
+                    .is_some_and(|(name, _)| name == "trusted_body")
+            })
+        })
+        .expect("trusted_body function");
+    assert_eq!(fun.specs.preconditions.len(), 1);
+    assert_eq!(fun.specs.postconditions.len(), 1);
+
+    let dumped = serde_json::to_value(krate).unwrap();
+    assert!(dumped["fun_decls"].as_array().is_some_and(|entries| {
+        entries
+            .iter()
+            .any(|entry| entry["specs"]["trusted"] == true)
+    }));
 }
