@@ -211,7 +211,7 @@ pub fn loop_invariant(input: TokenStream) -> TokenStream {
                 .into_compile_error();
             }
             // At the head even if the guard is initially false or a continue is taken.
-            expr.cond = Box::new(parse_quote! { { #marker #guard } });
+            *expr.cond = parse_quote! { { #marker #guard } };
         }
         _ => unreachable!("AnnotatedLoop already checked the expression"),
     }
