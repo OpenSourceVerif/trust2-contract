@@ -266,7 +266,7 @@ export default function PipelineRail({
     },
     {
       id: "ullbc",
-      track: "P5",
+      track: "CFG",
       trackTone: "host",
       title: "3. ULLBC + Borrows",
       sub: ullbcSub,
@@ -274,7 +274,7 @@ export default function PipelineRail({
     },
     {
       id: "pcg",
-      track: "P7",
+      track: "PCG",
       trackTone: "anchor",
       title: "4. ULLBC-PCG",
       sub: pcgSub,
@@ -282,7 +282,7 @@ export default function PipelineRail({
     },
     {
       id: "llbc",
-      track: "P6",
+      track: "AST",
       trackTone: "host",
       title: "5. Structured LLBC",
       sub: llbcSub,
@@ -353,7 +353,7 @@ export default function PipelineRail({
       y: 36,
       w: 176,
       h: 52,
-      badge: "P5",
+      badge: "CFG",
       tone: "host",
       title: "3. ULLBC + Borrows",
       sub: ullbcSub,
@@ -366,7 +366,7 @@ export default function PipelineRail({
       y: 104,
       w: 222,
       h: 46,
-      badge: "P7",
+      badge: "PCG",
       tone: "anchor",
       title: "4. ULLBC-PCG Solver Loop",
       sub: pcgSub,
@@ -379,7 +379,7 @@ export default function PipelineRail({
       y: 36,
       w: 152,
       h: 52,
-      badge: "P6",
+      badge: "AST",
       tone: "host",
       title: "5. Structured LLBC",
       sub: llbcSub,
@@ -447,7 +447,7 @@ export default function PipelineRail({
             style={{ height: 28, padding: "0 10px", fontSize: 11.5 }}
             onClick={() => setShowRoadmap((v) => !v)}
           >
-            {showRoadmap ? "Hide P4 Topology" : "P4 Topology"}
+            {showRoadmap ? "Hide Dataflow Map" : "Dataflow Map"}
           </button>
         </div>
       </nav>
@@ -458,7 +458,7 @@ export default function PipelineRail({
             className="roadmap-svg"
             viewBox="0 0 1180 158"
             role="img"
-            aria-label="Slide P4 Dual-Track Split-Reunite and ULLBC-PCG Loop Topology"
+            aria-label="Dual-Track Split-Reunite and ULLBC-PCG Dataflow Topology"
           >
             <defs>
               <marker
@@ -541,7 +541,7 @@ export default function PipelineRail({
               markerEnd="url(#rm-arrow-spec)"
             />
 
-            {/* Main Trunk: ULLBC -> Structured LLBC (ullbc_to_llbc P6) */}
+            {/* Main Trunk: ULLBC -> Structured LLBC (ullbc_to_llbc) */}
             <path
               d="M 566 62 L 734 62"
               fill="none"
@@ -558,7 +558,7 @@ export default function PipelineRail({
               fontFamily="var(--font-mono)"
               fill="#1d4ed8"
             >
-              ullbc_to_llbc (P6)
+              ullbc_to_llbc
             </text>
 
             {/* Bottom Loop: ULLBC -> ULLBC-PCG -> Synthesized Anchors into Trunk */}

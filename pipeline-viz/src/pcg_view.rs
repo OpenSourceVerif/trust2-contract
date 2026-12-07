@@ -1,6 +1,6 @@
 //! Live pre-structure `ULLBC-PCG` solver integration and ULLBC-to-LLBC placement reconstruction.
 //!
-//! Aligns `pipeline-viz` with Slides P4–P7 of `LLBCwithPCG.pptx`:
+//! Responsibilities:
 //! - Executes `ullbc_pcg::analyze_function` directly in memory on the normalized pre-structure
 //!   ULLBC snapshot (`PRE_STRUCTURE_BORROWCK_STAGE`).
 //! - Projects 4-phase capability graphs (`PreOperands`, `PostOperands`, `PreMain`, `PostMain`) and
@@ -544,7 +544,7 @@ fn action_kind_tag(action: &Action) -> &'static str {
 }
 
 /// Classifies whether a PCG action represents a key semantic annotation (`A`, `B`, ...) for
-/// Slide P4/P6 ULLBC-to-LLBC placement tracking.
+/// ULLBC-to-LLBC placement tracking.
 fn classify_semantic_anchor(
     krate: &TranslatedCrate,
     applied: &AppliedAction,

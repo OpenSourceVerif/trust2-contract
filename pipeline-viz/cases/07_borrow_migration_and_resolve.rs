@@ -1,6 +1,6 @@
 //! title: 借用集合迁移与四阶段能力演化 (Borrow & 4-Phase PCG)
-//! summary: 对齐路线图 P5 与 P7：展示 rustc NLL 借用集合 {bw0, bw1} 跨 ULLBC 规范化与合成 StorageLive 的迁移、引用转移中的四阶段能力变迁，以及借用提前到期后恢复独占权并触发 contract_assert!。
-//! focus: Borrow Migration / Slide P5 & P7
+//! summary: 展示 rustc NLL 借用集合 {bw0, bw1} 跨 ULLBC 规范化与合成 StorageLive 的迁移、引用转移中的四阶段能力变迁，以及借用提前到期后恢复独占权并触发 contract_assert!。
+//! focus: Borrow Migration / 4-Phase PCG
 
 use trust2_contract::prelude::*;
 

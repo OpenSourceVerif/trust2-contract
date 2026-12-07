@@ -56,9 +56,9 @@ pub enum StageKind {
     Source,
     /// `mir_promoted` specification extraction, host erasure, and `mir_borrowck` split/reunite.
     Mir,
-    /// Initial and normalized ULLBC CFGs with `rustc` borrow-set migration (Slide P5).
+    /// Initial and normalized ULLBC CFGs with `rustc` borrow-set migration.
     Ullbc,
-    /// Pre-structure `ULLBC-PCG` 4-phase capability solver and anchor placement (Slides P4/P6/P7).
+    /// Pre-structure `ULLBC-PCG` 4-phase capability solver and anchor placement.
     Pcg,
     /// Reconstructed structured LLBC AST.
     Llbc,
@@ -190,7 +190,7 @@ pub struct IrLocal {
 pub struct PcgAnchorRef {
     /// 0-based anchor identifier within the function.
     pub anchor_id: u32,
-    /// Short alphabetic marker (`A`, `B`, ..., `AA`) matching PPT Slide 6 notation.
+    /// Short alphabetic marker (`A`, `B`, ..., `AA`).
     pub code: Box<str>,
     /// Semantic action category (`expand`, `collapse`, `borrow`, `resolve`).
     pub kind: &'static str,
@@ -198,7 +198,7 @@ pub struct PcgAnchorRef {
     pub summary: Box<str>,
 }
 
-/// Per-point `rustc` NLL borrow-checker scope record adapted to a ULLBC operation (Slide P5).
+/// Per-point `rustc` NLL borrow-checker scope record adapted to a ULLBC operation.
 #[derive(Debug, Clone, Serialize)]
 pub struct BorrowPointView {
     /// `true` when inserted by a ULLBC micro-pass with no loan effect (e.g. `StorageLive`),
@@ -468,7 +468,7 @@ pub struct PcgActionStepView {
     pub after: PcgGraphView,
 }
 
-/// Single evaluation phase (`PreOperands`, `PostOperands`, `PreMain`, `PostMain`) at a ULLBC point (Slide P7).
+/// Single evaluation phase (`PreOperands`, `PostOperands`, `PreMain`, `PostMain`) at a ULLBC point.
 #[derive(Debug, Clone, Serialize)]
 pub struct PcgPhaseView {
     /// Phase key (`pre_operands`, `post_operands`, `pre_main`, `post_main`).
@@ -500,7 +500,7 @@ pub struct PcgPointView {
     pub loans_before: Box<[u32]>,
     /// Active `rustc` loan IDs (`bw0`, ...) after the operation.
     pub loans_after: Box<[u32]>,
-    /// Reference locals still live after this point (computed by backward liveness, Slide P7).
+    /// Reference locals still live after this point (computed by backward liveness).
     pub live_refs_after: Box<[Box<str>]>,
     /// PCG state before `PreOperands`.
     pub initial_graph: PcgGraphView,
@@ -508,7 +508,7 @@ pub struct PcgPointView {
     pub phases: Box<[PcgPhaseView]>,
 }
 
-/// Repacking and capability adjustment actions attached to an incoming CFG join edge `from_block → block` (Slide P6 & P7).
+/// Repacking and capability adjustment actions attached to an incoming CFG join edge `from_block → block`.
 #[derive(Debug, Clone, Serialize)]
 pub struct PcgIncomingView {
     /// Predecessor basic block (`None` denotes function entry into `bb0`).
@@ -532,7 +532,7 @@ pub struct PcgBlockView {
     pub exit: PcgGraphView,
 }
 
-/// Semantic PCG annotation (`A`, `B`, ...) tracked from pre-structure ULLBC into reconstructed LLBC (Slide P4 & P6).
+/// Semantic PCG annotation (`A`, `B`, ...) tracked from pre-structure ULLBC into reconstructed LLBC.
 #[derive(Debug, Clone, Serialize)]
 pub struct PcgAnchorView {
     /// 0-based anchor identifier within the function.
@@ -555,7 +555,7 @@ pub struct PcgAnchorView {
     pub phase: Option<&'static str>,
     /// Optional path condition (`bb1→bb3`).
     pub path_condition: Option<Box<str>>,
-    /// Reconstructed structured LLBC placement descriptions (can have >1 when return tails duplicate, Slide P27).
+    /// Reconstructed structured LLBC placement descriptions (can have >1 when return tails duplicate).
     pub llbc_placements: Box<[Box<str>]>,
     /// Originating Rust source span, if associated with a statement.
     pub span: Option<TraceSpan>,
@@ -614,7 +614,7 @@ pub enum PcgFunctionOutcome {
     },
 }
 
-/// Stage 4 artifact: pre-structure `ULLBC-PCG` solver results and Slide P6 LLBC placement mapping.
+/// Stage 4 artifact: pre-structure `ULLBC-PCG` solver results and structured LLBC placement mapping.
 #[derive(Debug, Clone, Serialize)]
 pub struct PcgStage {
     /// Crate name.
@@ -647,7 +647,7 @@ pub enum LlbcStmtNode {
         /// Source span.
         span: Option<TraceSpan>,
     },
-    /// Semantic PCG annotation (`Expand`, `Collapse`, `Borrow`, `Resolve`) preserved across `ullbc_to_llbc` (Slide P6).
+    /// Semantic PCG annotation (`Expand`, `Collapse`, `Borrow`, `Resolve`) preserved across `ullbc_to_llbc`.
     PcgAnchor {
         /// 0-based anchor ID linking back to [`PcgAnchorView`].
         anchor_id: u32,
@@ -954,9 +954,9 @@ pub struct PipelineRun {
     pub source: StageOutcome<SourceStage>,
     /// Stage 2: `mir_promoted` spec extraction, erasure & `mir_borrowck` split/reunite.
     pub mir: StageOutcome<MirStage>,
-    /// Stage 3: Initial & normalized ULLBC CFGs with `rustc` borrow-set migration (Slide P5).
+    /// Stage 3: Initial & normalized ULLBC CFGs with `rustc` borrow-set migration.
     pub ullbc: StageOutcome<UllbcStage>,
-    /// Stage 4: Pre-structure `ULLBC-PCG` 4-phase capability analysis & LLBC anchor placement (Slides P4/P6/P7).
+    /// Stage 4: Pre-structure `ULLBC-PCG` 4-phase capability analysis & LLBC anchor placement.
     pub pcg: StageOutcome<PcgStage>,
     /// Stage 5: Structured LLBC AST.
     pub llbc: StageOutcome<LlbcStage>,

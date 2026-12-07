@@ -90,6 +90,18 @@ export default function PcgGraphCanvas({ graph }: PcgGraphCanvasProps) {
 
   return (
     <div className="pcg-canvas-wrap">
+      <div className="pcg-legend">
+        <span className="mono"><strong>E</strong> Exclusive</span>
+        <span className="mono"><strong>e</strong> Shallow</span>
+        <span className="mono"><strong>R</strong> Read</span>
+        <span className="mono"><strong>W</strong> Write-only</span>
+        <span className="mono"><strong>∅</strong> Blocked</span>
+        <span style={{ color: "#1e40af" }} className="mono">⬡ r|&apos;n Lifetime</span>
+        <span style={{ color: "#d97706" }} className="mono">→ &amp;mut</span>
+        <span style={{ color: "#0284c7" }} className="mono">→ &amp;</span>
+        <span style={{ color: "#15803d" }} className="mono">→ *deref</span>
+        <span style={{ color: "#7c3aed" }} className="mono">→ flow</span>
+      </div>
       <svg className="cfg-svg" width={layout.width} height={layout.height}>
         <defs>
           <marker id="pcg-arrow-field" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">

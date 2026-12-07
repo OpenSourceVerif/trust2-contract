@@ -1,6 +1,6 @@
 //! title: 分支字段借用与 LLBC 落点追踪 (choose_write)
-//! summary: 对齐路线图 P6：展示分支内字段可变借用 (p.x vs other)、CFG 汇合边 (bb2 → bb3) 合成 Expand(p) 与条件 Resolve 锚点，并精确重构至结构化 LLBC。
-//! focus: ULLBC-PCG / Slide P6
+//! summary: 展示分支内字段可变借用 (p.x vs other)、CFG 汇合边 (bb2 → bb3) 合成 Expand(p) 与条件 Resolve 锚点，并精确重构至结构化 LLBC。
+//! focus: ULLBC-PCG / LLBC Placement
 
 use trust2_contract::prelude::*;
 

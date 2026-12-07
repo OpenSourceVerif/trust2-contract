@@ -16,19 +16,11 @@ import UllbcStageView from "./UllbcStageView";
 import VerifyStageView from "./VerifyStageView";
 import WhymlStageView from "./WhymlStageView";
 
-function chooseInitialStage(run: PipelineRun, focusHint: string | null): StageKind {
+function chooseInitialStage(run: PipelineRun): StageKind {
   if (run.source.state === "failed") return "source";
   if (run.mir.state === "failed") return "mir";
   if (run.ullbc.state === "failed") return "ullbc";
-
-  if (focusHint) {
-    if (/^ULLBC-PCG/i.test(focusHint) && run.pcg.state === "ready") {
-      return "pcg";
-    }
-    if (/^Borrow Migration/i.test(focusHint) && run.ullbc.state === "ready") {
-      return "ullbc";
-    }
-  }
+  if (run.llbc.state === "failed") return "llbc";
 
   if (run.whyml.state === "failed") {
     if (
@@ -74,18 +66,14 @@ export default function App() {
   }, []);
 
   const executeTarget = useCallback(
-    async (
-      target: CompileTarget,
-      autoPickStage: boolean,
-      focusHint: string | null = null
-    ) => {
+    async (target: CompileTarget, autoPickStage: boolean) => {
       setCompiling(true);
       setRequestError(null);
       try {
         const result = await compilePipeline(target);
         setRun(result);
         if (autoPickStage) {
-          setActiveStage(chooseInitialStage(result, focusHint));
+          setActiveStage(chooseInitialStage(result));
         }
       } catch (err) {
         setRequestError(err instanceof Error ? err.message : String(err));
@@ -106,19 +94,14 @@ export default function App() {
             setSelectedPresetKey(`case:${first.slug}`);
             setCode(first.code);
             setPackageManifest(null);
-            executeTarget(
-              { kind: "inline_source", code: first.code },
-              true,
-              first.focus
-            );
+            executeTarget({ kind: "inline_source", code: first.code }, true);
           } else {
             setSelectedPresetKey(`pkg:${first.manifest_path}`);
             setCode(first.code_preview);
             setPackageManifest(first.manifest_path);
             executeTarget(
               { kind: "workspace_package", manifest_path: first.manifest_path },
-              true,
-              null
+              true
             );
           }
         }
@@ -156,19 +139,14 @@ export default function App() {
       setCode(found.code);
       setPackageManifest(null);
       if (sourceMode === "expanded") setSourceMode("inspect");
-      executeTarget(
-        { kind: "inline_source", code: found.code },
-        true,
-        found.focus
-      );
+      executeTarget({ kind: "inline_source", code: found.code }, true);
     } else {
       setCode(found.code_preview);
       setPackageManifest(found.manifest_path);
       setSourceMode("inspect");
       executeTarget(
         { kind: "workspace_package", manifest_path: found.manifest_path },
-        true,
-        null
+        true
       );
     }
   };

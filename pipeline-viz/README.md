@@ -1,14 +1,14 @@
 # pipeline-viz：编译、PCG 与验证管线探索工作台
 
-对 `trust2-contract` 的完整验证管线（对齐路线图 P4–P7）提供强类型里程碑提取与交互式可视化：
+对 `trust2-contract` 的完整双轨编译、借用能力分析与验证管线提供强类型里程碑提取与交互式可视化：
 
 ```text
 Rust + 契约宏
   → Stage 1: rustc -Zunpretty=expanded（过程宏展开与 TypeInvariant 生成）
   → Stage 2: spec_mir [R | S 分流]（R: Host MIR 擦除并走 mir_borrowck 导出 NLL 借用；S: 纯逻辑规格预存与锚点合法性检查）
-  → Stage 3: ULLBC + Borrows [P5]（collect_specs 汇合规格闭包 + rustc NLL 借用集合 {bw} 跨 ULLBC 规范化迁移）
-  → Stage 4: ULLBC-PCG [P7 / P6]（四阶段 Place Capability Graph 求解、汇合边与语句级锚点 [A..Z] 合成及 LLBC 落点对照）
-  → Stage 5: Structured LLBC [P6]（控制流重构后的结构化语法树、规格闭包与合成 PCG 锚点内联视图）
+  → Stage 3: ULLBC + Borrows（collect_specs 汇合规格闭包 + rustc NLL 借用集合 {bw} 跨 ULLBC 规范化迁移）
+  → Stage 4: ULLBC-PCG（四阶段 Place Capability Graph 求解、汇合边与语句级锚点 [A..Z] 合成及 LLBC 落点对照）
+  → Stage 5: Structured LLBC（控制流重构后的结构化语法树、规格闭包与合成 PCG 锚点内联视图）
   → Stage 6: WhyML（可执行 Expr 与逻辑 Term 双态语法树及带源码定位的 .mlw）
   → Stage 7: Why3 / why3find（split_vc 拆分后的子目标公式、源码归因与证明证书）
 ```
@@ -46,4 +46,4 @@ cargo run -p pipeline-viz -- dump --manifest cargo-verify/tests/end-to-end/non-c
 | `src/whyml_view.rs` | `why3_ptree::MlwFile` 与 `NameMap` 的 `Term` / `Expr` 双态树投影 |
 | `src/server.rs` | 仅绑定本机回环地址的 Rust HTTP 服务 |
 | `cases/` | 独立的管线现象样例（契约溢出、非 `Copy` 擦除、`Stuck` 归因、锚点合法性拦截、类型不变量、`choose_write` 分支借用落点、借用迁移与四阶段演化） |
-| `web/` | TypeScript + React 前端：P4 双轨分流拓扑图、P5 借用迁移对照、P6 三栏落点追踪与 P7 四阶段能力图渲染 |
+| `web/` | TypeScript + React 前端：双轨分流拓扑图、NLL 借用迁移对照、三栏落点追踪与四阶段能力图渲染 |

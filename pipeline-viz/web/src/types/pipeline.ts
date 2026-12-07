@@ -180,7 +180,7 @@ export interface MirStage {
   spec_bodies: MirSpecBody[];
 }
 
-// Stage 3: ULLBC Milestones & `rustc` Borrow-Set Migration (Slide P5)
+// Stage 3: ULLBC Milestones & `rustc` Borrow-Set Migration
 export interface IrLocal {
   index: number;
   name: string | null;
@@ -312,7 +312,7 @@ export interface UllbcStage {
   final_pretty_text: string;
 }
 
-// Stage 4: Pre-structure ULLBC-PCG 4-Phase Solver & Anchor Placement (Slides P4/P6/P7)
+// Stage 4: Pre-structure ULLBC-PCG 4-Phase Solver & Anchor Placement
 export type PcgNodeKind =
   | "place"
   | "deref_place"

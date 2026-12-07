@@ -1,4 +1,4 @@
-//! End-to-end integration tests for Slide P4–P7 dual-track borrow migration, ULLBC-PCG analysis,
+//! End-to-end integration tests for dual-track borrow migration, ULLBC-PCG analysis,
 //! and structured LLBC anchor placement reconstruction.
 
 use pipeline_viz::{
@@ -53,7 +53,7 @@ fn contains_spec_op(nodes: &[LlbcStmtNode]) -> bool {
     })
 }
 
-/// Verifies Slides P4–P7 invariants across `06_choose_write_pcg` and `07_borrow_migration_and_resolve`.
+/// Verifies dual-track borrow migration, PCG phase traces, and LLBC anchor placement end-to-end.
 #[test]
 fn pcg_roadmap_alignment_end_to_end() {
     let root = workspace_root();
@@ -72,7 +72,7 @@ fn pcg_roadmap_alignment_end_to_end() {
 
     let runner = PipelineRunner::new(root).expect("failed to initialize PipelineRunner");
 
-    // 1. Slide P4 & P6: `choose_write` branch join-edge `Expand(p)` -> `if-else` LLBC placement + postcondition.
+    // 1. Dual-track reunion + `choose_write` branch join-edge `Expand(p)` -> `if-else` LLBC placement.
     let run06 = runner
         .execute(&CompileTarget::InlineSource {
             code: find_case("06_choose_write_pcg"),
@@ -90,7 +90,7 @@ fn pcg_roadmap_alignment_end_to_end() {
     assert_eq!(
         cw_ullbc.specs.len(),
         1,
-        "Slide P4 [R | S] reunion must preserve choose_write postcondition alongside borrowck export"
+        "Dual-track [R | S] reunion must preserve choose_write postcondition alongside borrowck export"
     );
     assert!(
         matches!(
@@ -130,7 +130,7 @@ fn pcg_roadmap_alignment_end_to_end() {
         join_expand.code
     );
 
-    // 2. Slide P5 & P7: synthetic borrow migration, 4-phase trace, and early NLL expiry before `contract_assert!`.
+    // 2. Synthetic borrow migration, 4-phase trace, and early NLL expiry before `contract_assert!`.
     let run07 = runner
         .execute(&CompileTarget::InlineSource {
             code: find_case("07_borrow_migration_and_resolve"),
@@ -153,7 +153,7 @@ fn pcg_roadmap_alignment_end_to_end() {
     });
     assert!(
         has_synthetic_migrated_point,
-        "Slide P5 normalized ULLBC must track synthetic inserted points in migrated borrow sets"
+        "Normalized ULLBC must track synthetic inserted points in migrated borrow sets"
     );
 
     let StageOutcome::Ready { data: pcg07, .. } = &run07.pcg else {
@@ -172,7 +172,7 @@ fn pcg_roadmap_alignment_end_to_end() {
 
     assert!(
         ta_pcg.points.iter().all(|pt| pt.phases.len() == 4),
-        "Slide P7 every analyzed point must expose all 4 PCG phases"
+        "Every analyzed point must expose all 4 PCG phases"
     );
     assert!(
         ta_pcg.anchors.iter().any(|a| a.kind == "resolve"),
