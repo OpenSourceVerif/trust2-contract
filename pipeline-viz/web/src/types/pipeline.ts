@@ -31,7 +31,14 @@ export type PresetEntry =
       code_preview: string;
     };
 
-export type StageKind = "source" | "mir" | "ullbc" | "llbc" | "whyml" | "verify";
+export type StageKind =
+  | "source"
+  | "mir"
+  | "ullbc"
+  | "pcg"
+  | "llbc"
+  | "whyml"
+  | "verify";
 
 export type DiagLevel = "error" | "warning" | "note";
 
@@ -173,7 +180,7 @@ export interface MirStage {
   spec_bodies: MirSpecBody[];
 }
 
-// Stage 3: ULLBC Milestones
+// Stage 3: ULLBC Milestones & `rustc` Borrow-Set Migration (Slide P5)
 export interface IrLocal {
   index: number;
   name: string | null;
@@ -182,10 +189,64 @@ export interface IrLocal {
   span: TraceSpan | null;
 }
 
+export type PcgAnchorKind = "expand" | "collapse" | "borrow" | "resolve";
+
+export interface PcgAnchorRef {
+  anchor_id: number;
+  code: string;
+  kind: PcgAnchorKind;
+  summary: string;
+}
+
+export interface BorrowPointView {
+  synthetic: boolean;
+  loans_before: number[];
+  loans_after: number[];
+  reserved_loan: number | null;
+}
+
+export interface LoanView {
+  id: number;
+  block: number;
+  statement_index: number;
+  borrowed_local: number;
+  assigned_local: number;
+  borrowed_place: string;
+  assigned_place: string;
+  is_mutable: boolean;
+  region: number;
+}
+
+export interface RefRegionView {
+  local: number;
+  local_name: string | null;
+  region: number;
+}
+
+export interface OutlivesEdgeView {
+  longer: number;
+  shorter: number;
+}
+
+export type CfgBorrowckView =
+  | {
+      status: "adapted";
+      stage: string;
+      loans: LoanView[];
+      ref_regions: RefRegionView[];
+      outlives: OutlivesEdgeView[];
+    }
+  | {
+      status: "unsupported";
+      stage: string;
+      reason: string;
+    };
+
 export interface CfgEdge {
   to_block: number;
   label: string;
   kind: "normal" | "branch" | "unwind";
+  pcg_anchors: PcgAnchorRef[];
 }
 
 export interface UllbcStmtView {
@@ -193,6 +254,8 @@ export interface UllbcStmtView {
   kind: string;
   text: string;
   span: TraceSpan | null;
+  borrow_point: BorrowPointView | null;
+  pcg_anchors: PcgAnchorRef[];
 }
 
 export interface UllbcTermView {
@@ -201,6 +264,8 @@ export interface UllbcTermView {
   spec_closure_id: number | null;
   edges: CfgEdge[];
   span: TraceSpan | null;
+  borrow_point: BorrowPointView | null;
+  pcg_anchors: PcgAnchorRef[];
 }
 
 export interface UllbcBlockView {
@@ -212,6 +277,7 @@ export interface UllbcBlockView {
 export interface UllbcCfg {
   locals: IrLocal[];
   blocks: UllbcBlockView[];
+  borrowck: CfgBorrowckView | null;
 }
 
 export interface SpecCaptureView {
@@ -246,7 +312,144 @@ export interface UllbcStage {
   final_pretty_text: string;
 }
 
-// Stage 4: Structured LLBC AST
+// Stage 4: Pre-structure ULLBC-PCG 4-Phase Solver & Anchor Placement (Slides P4/P6/P7)
+export type PcgNodeKind =
+  | "place"
+  | "deref_place"
+  | "lifetime_proj"
+  | "caller_proj"
+  | "prev_ref";
+
+export interface PcgNodeView {
+  id: string;
+  kind: PcgNodeKind;
+  label: string;
+  capability: "E" | "e" | "R" | "W" | null;
+  expanded: boolean;
+  detail: string;
+}
+
+export type PcgEdgeKind =
+  | "field"
+  | "borrow_mut"
+  | "borrow_shared"
+  | "deref"
+  | "borrow_flow"
+  | "call_abstraction"
+  | "alias";
+
+export interface PcgEdgeView {
+  from: string;
+  to: string;
+  kind: PcgEdgeKind;
+  label: string;
+  path_condition: string | null;
+  detail: string;
+}
+
+export interface PcgGraphView {
+  nodes: PcgNodeView[];
+  edges: PcgEdgeView[];
+}
+
+export interface PcgActionStepView {
+  kind: string;
+  label: string;
+  path_condition: string | null;
+  anchor_id: number | null;
+  after: PcgGraphView;
+}
+
+export type PcgPhaseKey =
+  | "pre_operands"
+  | "post_operands"
+  | "pre_main"
+  | "post_main";
+
+export interface PcgPhaseView {
+  phase: PcgPhaseKey;
+  before: PcgGraphView;
+  queries: string[];
+  actions: PcgActionStepView[];
+  after: PcgGraphView;
+}
+
+export interface PcgPointView {
+  block: number;
+  statement_index: number;
+  is_terminator: boolean;
+  stmt_text: string;
+  span: TraceSpan | null;
+  loans_before: number[];
+  loans_after: number[];
+  live_refs_after: string[];
+  initial_graph: PcgGraphView;
+  phases: PcgPhaseView[];
+}
+
+export interface PcgIncomingView {
+  from_block: number | null;
+  actions: PcgActionStepView[];
+}
+
+export interface PcgBlockView {
+  block: number;
+  successors: number[];
+  incoming: PcgIncomingView[];
+  entry: PcgGraphView;
+  exit: PcgGraphView;
+}
+
+export interface PcgAnchorView {
+  anchor_id: number;
+  code: string;
+  kind: PcgAnchorKind;
+  summary: string;
+  ullbc_origin: string;
+  ullbc_block: number;
+  ullbc_stmt: number | null;
+  edge_to_block: number | null;
+  phase: PcgPhaseKey | null;
+  path_condition: string | null;
+  llbc_placements: string[];
+  span: TraceSpan | null;
+}
+
+export interface PcgFunctionView {
+  points: PcgPointView[];
+  blocks: PcgBlockView[];
+  anchors: PcgAnchorView[];
+  annotated_ullbc: UllbcCfg;
+  anchored_llbc: LlbcStmtNode[];
+}
+
+export type PcgFunctionOutcome =
+  | {
+      status: "analyzed";
+      fun_id: number;
+      name: string;
+      short_name: string;
+      signature: string;
+      span: TraceSpan | null;
+      loan_count: number;
+      data: PcgFunctionView;
+    }
+  | {
+      status: "unsupported";
+      fun_id: number;
+      name: string;
+      short_name: string;
+      signature: string;
+      span: TraceSpan | null;
+      reason: string;
+    };
+
+export interface PcgStage {
+  crate_name: string;
+  functions: PcgFunctionOutcome[];
+}
+
+// Stage 5: Structured LLBC AST
 export interface LlbcSwitchArm {
   label: string;
   body: LlbcStmtNode[];
@@ -264,6 +467,15 @@ export type LlbcStmtNode =
       op: string;
       text: string;
       spec_closure_id: number;
+      span: TraceSpan | null;
+    }
+  | {
+      kind: "pcg_anchor";
+      anchor_id: number;
+      code: string;
+      op: PcgAnchorKind;
+      summary: string;
+      ullbc_origin: string;
       span: TraceSpan | null;
     }
   | {
@@ -310,6 +522,7 @@ export interface LlbcFunctionView {
   span: TraceSpan | null;
   locals: IrLocal[];
   body: LlbcStmtNode[];
+  anchored_body: LlbcStmtNode[] | null;
   specs: LlbcSpecView[];
 }
 
@@ -320,7 +533,7 @@ export interface LlbcStage {
   pretty_text: string;
 }
 
-// Stage 5: WhyML AST & `.mlw`
+// Stage 6: WhyML AST & `.mlw`
 export interface WhymlAstNode {
   kind: string;
   domain: "expr" | "term";
@@ -364,7 +577,7 @@ export interface WhymlStage {
   functions: WhymlFunctionView[];
 }
 
-// Stage 6: Why3 Split VCs & Proof Certificates
+// Stage 7: Why3 Split VCs & Proof Certificates
 export type ProofNode =
   | { kind: "proved"; prover: string; time_secs: number }
   | { kind: "proved_by_parent"; prover: string; time_secs: number }
@@ -413,6 +626,7 @@ export interface PipelineRun {
   source: StageOutcome<SourceStage>;
   mir: StageOutcome<MirStage>;
   ullbc: StageOutcome<UllbcStage>;
+  pcg: StageOutcome<PcgStage>;
   llbc: StageOutcome<LlbcStage>;
   whyml: StageOutcome<WhymlStage>;
   verify: StageOutcome<VerifyStage>;

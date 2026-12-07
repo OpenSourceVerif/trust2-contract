@@ -107,6 +107,16 @@
   background: #273242;
 }
 
+.btn-toggle-on {
+  background: var(--bg-selected);
+  border-color: var(--host-line);
+  color: var(--host-ink);
+}
+
+.btn-toggle-on:hover:not(:disabled) {
+  background: #dbeafe;
+}
+
 .segmented {
   display: inline-flex;
   background: var(--bg-subtle);
@@ -131,15 +141,32 @@
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }
 
-/* Interactive Pipeline Topology Rail */
+/* Interactive Pipeline Topology Rail & P4 Roadmap Map */
+.pipeline-rail-wrap {
+  background: var(--bg-pane);
+  border-bottom: 1px solid var(--line-subtle);
+  flex-shrink: 0;
+}
+
 .pipeline-rail {
   display: flex;
   align-items: center;
-  gap: 0;
-  padding: 8px 16px;
-  background: var(--bg-pane);
-  border-bottom: 1px solid var(--line-subtle);
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 16px;
   overflow-x: auto;
+}
+
+.pipeline-rail-steps {
+  display: flex;
+  align-items: center;
+  gap: 0;
+}
+
+.rail-right-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   flex-shrink: 0;
 }
 
@@ -148,13 +175,13 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
-  padding: 6px 12px;
+  padding: 5px 10px;
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   background: transparent;
   cursor: pointer;
   text-align: left;
-  min-width: 128px;
+  min-width: 118px;
   transition: background 0.12s, border-color 0.12s;
 }
 
@@ -172,13 +199,14 @@
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  gap: 8px;
+  gap: 6px;
 }
 
 .stage-step-name {
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--ink-primary);
+  white-space: nowrap;
 }
 
 .stage-step-sub {
@@ -187,12 +215,60 @@
   white-space: nowrap;
 }
 
+.rail-track-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 4px;
+  height: 15px;
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 650;
+}
+.rail-track-pill.tone-host {
+  background: var(--host-bg);
+  color: var(--host-ink);
+}
+.rail-track-pill.tone-spec {
+  background: var(--spec-bg);
+  color: var(--spec-ink);
+}
+.rail-track-pill.tone-anchor {
+  background: var(--anchor-bg);
+  color: var(--anchor-ink);
+}
+.rail-track-pill.tone-neutral {
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+}
+
 .rail-connector {
   display: flex;
   align-items: center;
-  padding: 0 4px;
+  padding: 0 2px;
   color: var(--line-strong);
   flex-shrink: 0;
+}
+
+.roadmap-panel {
+  border-top: 1px solid var(--line-subtle);
+  background: var(--bg-code);
+  padding: 6px 12px 8px;
+  overflow-x: auto;
+}
+
+.roadmap-svg {
+  display: block;
+  width: 100%;
+  min-width: 980px;
+  max-height: 162px;
+}
+
+.roadmap-node {
+  cursor: pointer;
+}
+.roadmap-node:hover rect:first-child {
+  filter: brightness(0.985);
 }
 
 .status-dot {
@@ -538,4 +614,177 @@ textarea.code-input {
 .empty-state {
   padding: 32px 24px;
   color: var(--ink-secondary);
+}
+
+/* Slide P6 3-Column ULLBC -> PCG Anchors -> LLBC Placement */
+.tri-columns {
+  display: grid;
+  grid-template-columns: minmax(280px, 1.05fr) minmax(260px, 0.95fr) minmax(280px, 1fr);
+  min-height: 100%;
+}
+
+.tri-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tri-col + .tri-col {
+  border-left: 1px solid var(--line-subtle);
+}
+
+.anchor-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.anchor-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--line-subtle);
+  cursor: pointer;
+}
+
+.anchor-item:hover {
+  background: var(--bg-hover);
+}
+
+.anchor-item.selected {
+  background: var(--anchor-bg);
+  box-shadow: inset 3px 0 0 #d97706;
+}
+
+.anchor-item-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pcg-anchor-row {
+  background: rgba(254, 243, 199, 0.35);
+}
+
+.pcg-anchor-row:hover {
+  background: #fef3c7;
+}
+
+.pcg-anchor-row.anchor-selected {
+  background: #fde68a;
+  box-shadow: inset 2px 0 0 #b45309;
+}
+
+/* Slide P7 4-Phase Place Capability Graph Stepper */
+.pcg-canvas-wrap {
+  position: relative;
+  width: 100%;
+  overflow: auto;
+  background: var(--bg-code);
+}
+
+.pcg-stepper-layout {
+  display: grid;
+  grid-template-columns: 330px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+.pcg-point-list {
+  border-right: 1px solid var(--line-subtle);
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.pcg-point-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line-subtle);
+  cursor: pointer;
+}
+
+.pcg-point-row.edge-row {
+  background: rgba(255, 251, 235, 0.7);
+}
+
+.pcg-point-row:hover {
+  background: var(--bg-hover);
+}
+
+.pcg-point-row.linked {
+  background: rgba(230, 239, 250, 0.55);
+}
+
+.pcg-point-row.active {
+  background: var(--bg-selected);
+  box-shadow: inset 3px 0 0 var(--host-ink);
+}
+
+.pcg-point-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.pcg-point-code {
+  font-size: 11.5px;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pcg-main-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.pcg-phase-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--bg-pane);
+}
+
+.pcg-actions-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--bg-pane);
+}
+
+.pcg-action-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-pane);
+  color: var(--ink-primary);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.pcg-action-chip:hover {
+  background: var(--bg-hover);
+}
+
+.pcg-action-chip.selected {
+  background: var(--anchor-bg);
+  border-color: #f59e0b;
+  color: var(--anchor-ink);
 }

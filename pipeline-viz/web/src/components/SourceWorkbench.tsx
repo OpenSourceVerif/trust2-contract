@@ -43,6 +43,9 @@ export default function SourceWorkbench({
     };
     collect(run.source);
     collect(run.mir);
+    collect(run.ullbc);
+    collect(run.pcg);
+    collect(run.llbc);
     collect(run.whyml);
     collect(run.verify);
     return list;

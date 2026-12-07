@@ -15,17 +15,23 @@ interface LlbcStageViewProps {
   onSelectFunId: (funId: number | null) => void;
   activeSpan: TraceSpan | null;
   onSelectSpan: (span: TraceSpan | null) => void;
+  activeAnchorId: number | null;
+  onSelectAnchor: (anchorId: number | null) => void;
 }
 
-function StmtTree({
+export function StmtTree({
   nodes,
   activeSpan,
   onSelectSpan,
+  activeAnchorId = null,
+  onSelectAnchor,
   root = false,
 }: {
   nodes: LlbcStmtNode[];
   activeSpan: TraceSpan | null;
   onSelectSpan: (span: TraceSpan | null) => void;
+  activeAnchorId?: number | null;
+  onSelectAnchor?: (anchorId: number | null) => void;
   root?: boolean;
 }) {
   return (
@@ -61,6 +67,26 @@ function StmtTree({
                 <span className="tag tag-neutral">SpecClosure#{node.spec_closure_id}</span>
               </div>
             );
+          case "pcg_anchor": {
+            const anchorSelected = activeAnchorId === node.anchor_id;
+            return (
+              <div
+                key={idx}
+                className={`ast-row pcg-anchor-row ${anchorSelected ? "anchor-selected" : ""}`}
+                onClick={() => {
+                  onSelectAnchor?.(node.anchor_id);
+                  if (node.span) onSelectSpan(node.span);
+                }}
+              >
+                <span className="tag tag-anchor">[{node.code}]</span>
+                <span className="tag tag-neutral">{node.op}</span>
+                <span style={{ color: "var(--anchor-ink)", fontWeight: 550 }}>{node.summary}</span>
+                <span style={{ marginLeft: "auto", color: "var(--ink-muted)", fontSize: 11 }}>
+                  {node.ullbc_origin}
+                </span>
+              </div>
+            );
+          }
           case "if":
             return (
               <div key={idx}>
@@ -80,11 +106,23 @@ function StmtTree({
                   <div style={{ color: "var(--ink-muted)", fontSize: 11, padding: "2px 6px" }}>
                     then
                   </div>
-                  <StmtTree nodes={node.then_body} activeSpan={activeSpan} onSelectSpan={onSelectSpan} />
+                  <StmtTree
+                    nodes={node.then_body}
+                    activeSpan={activeSpan}
+                    onSelectSpan={onSelectSpan}
+                    activeAnchorId={activeAnchorId}
+                    onSelectAnchor={onSelectAnchor}
+                  />
                   <div style={{ color: "var(--ink-muted)", fontSize: 11, padding: "2px 6px" }}>
                     else
                   </div>
-                  <StmtTree nodes={node.else_body} activeSpan={activeSpan} onSelectSpan={onSelectSpan} />
+                  <StmtTree
+                    nodes={node.else_body}
+                    activeSpan={activeSpan}
+                    onSelectSpan={onSelectSpan}
+                    activeAnchorId={activeAnchorId}
+                    onSelectAnchor={onSelectAnchor}
+                  />
                 </div>
               </div>
             );
@@ -104,7 +142,13 @@ function StmtTree({
                       <div style={{ color: "var(--ink-secondary)", fontSize: 11, padding: "2px 6px" }}>
                         arm {arm.label} =&gt;
                       </div>
-                      <StmtTree nodes={arm.body} activeSpan={activeSpan} onSelectSpan={onSelectSpan} />
+                      <StmtTree
+                        nodes={arm.body}
+                        activeSpan={activeSpan}
+                        onSelectSpan={onSelectSpan}
+                        activeAnchorId={activeAnchorId}
+                        onSelectAnchor={onSelectAnchor}
+                      />
                     </div>
                   ))}
                 </div>
@@ -119,7 +163,13 @@ function StmtTree({
                 >
                   <span className="tag tag-host">loop</span>
                 </div>
-                <StmtTree nodes={node.body} activeSpan={activeSpan} onSelectSpan={onSelectSpan} />
+                <StmtTree
+                  nodes={node.body}
+                  activeSpan={activeSpan}
+                  onSelectSpan={onSelectSpan}
+                  activeAnchorId={activeAnchorId}
+                  onSelectAnchor={onSelectAnchor}
+                />
               </div>
             );
         }
@@ -172,8 +222,11 @@ export default function LlbcStageView({
   onSelectFunId,
   activeSpan,
   onSelectSpan,
+  activeAnchorId,
+  onSelectAnchor,
 }: LlbcStageViewProps) {
   const [tab, setTab] = useState<"structured" | "types" | "pretty">("structured");
+  const [showPcgAnchors, setShowPcgAnchors] = useState<boolean>(true);
 
   if (outcome.state === "blocked") {
     return <div className="empty-state">Blocked by earlier stage ({outcome.upstream}).</div>;
@@ -191,6 +244,11 @@ export default function LlbcStageView({
     }
     return data.functions[0];
   }, [data.functions, selectedFunId]);
+
+  const displayedBody =
+    activeFn && showPcgAnchors && activeFn.anchored_body
+      ? activeFn.anchored_body
+      : activeFn?.body ?? [];
 
   return (
     <>
@@ -216,14 +274,14 @@ export default function LlbcStageView({
               className={tab === "structured" ? "active" : ""}
               onClick={() => setTab("structured")}
             >
-              Structured Body & Specs
+              Structured Body &amp; Specs
             </button>
             <button
               type="button"
               className={tab === "types" ? "active" : ""}
               onClick={() => setTab("types")}
             >
-              ADTs & Type Invariants ({data.types.length})
+              ADTs &amp; Type Invariants ({data.types.length})
             </button>
             <button
               type="button"
@@ -233,6 +291,16 @@ export default function LlbcStageView({
               Charon LLBC Text
             </button>
           </div>
+
+          {tab === "structured" && activeFn?.anchored_body && (
+            <button
+              type="button"
+              className={`btn ${showPcgAnchors ? "btn-toggle-on" : ""}`}
+              onClick={() => setShowPcgAnchors((v) => !v)}
+            >
+              {showPcgAnchors ? "PCG Anchors On" : "PCG Anchors Off"}
+            </button>
+          )}
         </div>
 
         {activeFn && tab === "structured" && (
@@ -247,21 +315,23 @@ export default function LlbcStageView({
           <div className="dual-columns">
             <section>
               <div className="section-header">
-                <span>Structured Host Body (`llbc_ast::Block`)</span>
+                <span>Structured Host Body (R + PCG Placements)</span>
                 <span className="tag tag-host">{activeFn.locals.length} locals</span>
               </div>
               <div className="ast-tree">
                 <StmtTree
-                  nodes={activeFn.body}
+                  nodes={displayedBody}
                   activeSpan={activeSpan}
                   onSelectSpan={onSelectSpan}
+                  activeAnchorId={activeAnchorId}
+                  onSelectAnchor={onSelectAnchor}
                   root
                 />
               </div>
             </section>
             <section>
               <div className="section-header">
-                <span>Structured Specifications (`FunSpecs` & Inline)</span>
+                <span>Structured Specifications (S: FunSpecs &amp; Inline)</span>
                 <span className="tag tag-spec">{activeFn.specs.length} closures</span>
               </div>
               {activeFn.specs.length === 0 ? (

@@ -9,26 +9,52 @@ import {
 } from "../types/pipeline";
 import LlbcStageView from "./LlbcStageView";
 import MirStageView from "./MirStageView";
+import PcgStageView from "./PcgStageView";
 import PipelineRail from "./PipelineRail";
 import SourceWorkbench from "./SourceWorkbench";
 import UllbcStageView from "./UllbcStageView";
 import VerifyStageView from "./VerifyStageView";
 import WhymlStageView from "./WhymlStageView";
 
-function chooseInitialStage(run: PipelineRun): StageKind {
+function chooseInitialStage(run: PipelineRun, focusHint: string | null): StageKind {
   if (run.source.state === "failed") return "source";
   if (run.mir.state === "failed") return "mir";
-  if (run.whyml.state === "failed") return "whyml";
-  if (run.verify.state === "ready" && run.verify.data.status === "unproved") return "verify";
+  if (run.ullbc.state === "failed") return "ullbc";
+
+  if (focusHint) {
+    if (/^ULLBC-PCG/i.test(focusHint) && run.pcg.state === "ready") {
+      return "pcg";
+    }
+    if (/^Borrow Migration/i.test(focusHint) && run.ullbc.state === "ready") {
+      return "ullbc";
+    }
+  }
+
+  if (run.whyml.state === "failed") {
+    if (
+      run.pcg.state === "ready" &&
+      run.pcg.data.functions.some(
+        (f) => f.status === "analyzed" && f.data.anchors.length > 0
+      )
+    ) {
+      return "pcg";
+    }
+    return "whyml";
+  }
+
   return "verify";
 }
 
 export default function App() {
   const [presets, setPresets] = useState<PresetEntry[]>([]);
-  const [selectedPresetKey, setSelectedPresetKey] = useState<string>("case:01_contracts_and_overflow");
+  const [selectedPresetKey, setSelectedPresetKey] = useState<string>(
+    "case:01_contracts_and_overflow"
+  );
   const [code, setCode] = useState<string>("");
   const [packageManifest, setPackageManifest] = useState<string | null>(null);
-  const [sourceMode, setSourceMode] = useState<"inspect" | "edit" | "expanded">("inspect");
+  const [sourceMode, setSourceMode] = useState<"inspect" | "edit" | "expanded">(
+    "inspect"
+  );
 
   const [compiling, setCompiling] = useState<boolean>(false);
   const [requestError, setRequestError] = useState<string | null>(null);
@@ -37,31 +63,38 @@ export default function App() {
   const [activeStage, setActiveStage] = useState<StageKind>("verify");
   const [selectedFunId, setSelectedFunId] = useState<number | null>(null);
   const [activeSpan, setActiveSpan] = useState<TraceSpan | null>(null);
+  const [activeAnchorId, setActiveAnchorId] = useState<number | null>(null);
 
-  const [leftPct, setLeftPct] = useState<number>(36);
+  const [leftPct, setLeftPct] = useState<number>(35);
   const [draggingSplit, setDraggingSplit] = useState<boolean>(false);
 
-  const executeTarget = useCallback(async (target: CompileTarget, autoPickStage: boolean) => {
-    setCompiling(true);
-    setRequestError(null);
-    try {
-      const result = await compilePipeline(target);
-      setRun(result);
-      if (autoPickStage) {
-        setActiveStage((prev) => {
-          if (result.source.state === "failed") return "source";
-          if (result.mir.state === "failed") return "mir";
-          if (result.whyml.state === "failed") return "whyml";
-          if (prev === "source") return chooseInitialStage(result);
-          return prev;
-        });
-      }
-    } catch (err) {
-      setRequestError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setCompiling(false);
-    }
+  const handleSelectFunId = useCallback((funId: number | null) => {
+    setSelectedFunId(funId);
+    setActiveAnchorId(null);
   }, []);
+
+  const executeTarget = useCallback(
+    async (
+      target: CompileTarget,
+      autoPickStage: boolean,
+      focusHint: string | null = null
+    ) => {
+      setCompiling(true);
+      setRequestError(null);
+      try {
+        const result = await compilePipeline(target);
+        setRun(result);
+        if (autoPickStage) {
+          setActiveStage(chooseInitialStage(result, focusHint));
+        }
+      } catch (err) {
+        setRequestError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setCompiling(false);
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     fetchPresets()
@@ -73,12 +106,20 @@ export default function App() {
             setSelectedPresetKey(`case:${first.slug}`);
             setCode(first.code);
             setPackageManifest(null);
-            executeTarget({ kind: "inline_source", code: first.code }, true);
+            executeTarget(
+              { kind: "inline_source", code: first.code },
+              true,
+              first.focus
+            );
           } else {
             setSelectedPresetKey(`pkg:${first.manifest_path}`);
             setCode(first.code_preview);
             setPackageManifest(first.manifest_path);
-            executeTarget({ kind: "workspace_package", manifest_path: first.manifest_path }, true);
+            executeTarget(
+              { kind: "workspace_package", manifest_path: first.manifest_path },
+              true,
+              null
+            );
           }
         }
       })
@@ -89,7 +130,7 @@ export default function App() {
     if (!draggingSplit) return;
     const onMove = (e: PointerEvent) => {
       const pct = (e.clientX / window.innerWidth) * 100;
-      setLeftPct(Math.min(60, Math.max(24, pct)));
+      setLeftPct(Math.min(60, Math.max(22, pct)));
     };
     const onUp = () => setDraggingSplit(false);
     window.addEventListener("pointermove", onMove);
@@ -104,39 +145,54 @@ export default function App() {
     setSelectedPresetKey(key);
     setSelectedFunId(null);
     setActiveSpan(null);
+    setActiveAnchorId(null);
     const found = presets.find((p) =>
-      p.source === "case" ? `case:${p.slug}` === key : `pkg:${p.manifest_path}` === key
+      p.source === "case"
+        ? `case:${p.slug}` === key
+        : `pkg:${p.manifest_path}` === key
     );
     if (!found) return;
     if (found.source === "case") {
       setCode(found.code);
       setPackageManifest(null);
       if (sourceMode === "expanded") setSourceMode("inspect");
-      executeTarget({ kind: "inline_source", code: found.code }, true);
+      executeTarget(
+        { kind: "inline_source", code: found.code },
+        true,
+        found.focus
+      );
     } else {
       setCode(found.code_preview);
       setPackageManifest(found.manifest_path);
       setSourceMode("inspect");
-      executeTarget({ kind: "workspace_package", manifest_path: found.manifest_path }, true);
+      executeTarget(
+        { kind: "workspace_package", manifest_path: found.manifest_path },
+        true,
+        null
+      );
     }
   };
 
   const handleRunCurrent = () => {
+    setActiveAnchorId(null);
     if (packageManifest) {
-      executeTarget({ kind: "workspace_package", manifest_path: packageManifest }, false);
+      executeTarget(
+        { kind: "workspace_package", manifest_path: packageManifest },
+        false
+      );
     } else {
       if (sourceMode === "edit") setSourceMode("inspect");
       executeTarget({ kind: "inline_source", code }, false);
     }
   };
 
-  const activePresetSummary = (() => {
+  const activePresetMeta = (() => {
     const found = presets.find((p) =>
       p.source === "case"
         ? `case:${p.slug}` === selectedPresetKey
         : `pkg:${p.manifest_path}` === selectedPresetKey
     );
-    return found?.source === "case" ? found.summary : null;
+    return found?.source === "case" ? found : null;
   })();
 
   return (
@@ -153,7 +209,10 @@ export default function App() {
           >
             <optgroup label="Phenomenon Showcases (Editable)">
               {presets
-                .filter((p): p is Extract<PresetEntry, { source: "case" }> => p.source === "case")
+                .filter(
+                  (p): p is Extract<PresetEntry, { source: "case" }> =>
+                    p.source === "case"
+                )
                 .map((c) => (
                   <option key={c.slug} value={`case:${c.slug}`}>
                     {c.title}
@@ -162,24 +221,44 @@ export default function App() {
             </optgroup>
             <optgroup label="Workspace Cargo Packages">
               {presets
-                .filter((p): p is Extract<PresetEntry, { source: "package" }> => p.source === "package")
+                .filter(
+                  (p): p is Extract<PresetEntry, { source: "package" }> =>
+                    p.source === "package"
+                )
                 .map((pkg) => (
-                  <option key={pkg.manifest_path} value={`pkg:${pkg.manifest_path}`}>
+                  <option
+                    key={pkg.manifest_path}
+                    value={`pkg:${pkg.manifest_path}`}
+                  >
                     {pkg.name}
                   </option>
                 ))}
             </optgroup>
           </select>
-          {activePresetSummary && (
-            <span style={{ color: "var(--ink-secondary)", fontSize: 12 }}>
-              {activePresetSummary}
-            </span>
+          {activePresetMeta && (
+            <>
+              <span className="tag tag-neutral">{activePresetMeta.focus}</span>
+              <span
+                style={{
+                  color: "var(--ink-secondary)",
+                  fontSize: 12,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {activePresetMeta.summary}
+              </span>
+            </>
           )}
         </div>
 
         <div className="topbar-right">
           {run && (
-            <span className="mono" style={{ fontSize: 11.5, color: "var(--ink-muted)" }}>
+            <span
+              className="mono"
+              style={{ fontSize: 11.5, color: "var(--ink-muted)", whiteSpace: "nowrap" }}
+            >
               {run.total_duration_ms}ms total
             </span>
           )}
@@ -230,12 +309,16 @@ export default function App() {
         <section className="pane-right">
           {!run ? (
             <div className="empty-state">
-              {compiling ? "Compiling and proving contracts..." : "Select a preset or click Verify."}
+              {compiling
+                ? "Compiling and proving contracts..."
+                : "Select a preset or click Verify."}
             </div>
           ) : activeStage === "source" ? (
             <div className="pane-scroll">
               <div className="section-header">
-                <span>Stage 1: Proc-Macro Expanded Crate (`rustc -Zunpretty=expanded`)</span>
+                <span>
+                  Stage 1: Proc-Macro Expanded Crate (`rustc -Zunpretty=expanded`)
+                </span>
                 <span className="tag tag-spec">trust2-contract/verify</span>
               </div>
               {run.source.state === "ready" && run.source.data.expanded_rust ? (
@@ -243,14 +326,16 @@ export default function App() {
                   {run.source.data.expanded_rust}
                 </pre>
               ) : (
-                <div className="empty-state">Macro expansion output unavailable.</div>
+                <div className="empty-state">
+                  Macro expansion output unavailable.
+                </div>
               )}
             </div>
           ) : activeStage === "mir" ? (
             <MirStageView
               outcome={run.mir}
               selectedFunId={selectedFunId}
-              onSelectFunId={setSelectedFunId}
+              onSelectFunId={handleSelectFunId}
               activeSpan={activeSpan}
               onSelectSpan={setActiveSpan}
             />
@@ -258,23 +343,37 @@ export default function App() {
             <UllbcStageView
               outcome={run.ullbc}
               selectedFunId={selectedFunId}
-              onSelectFunId={setSelectedFunId}
+              onSelectFunId={handleSelectFunId}
               activeSpan={activeSpan}
               onSelectSpan={setActiveSpan}
+              activeAnchorId={activeAnchorId}
+              onSelectAnchor={setActiveAnchorId}
+            />
+          ) : activeStage === "pcg" ? (
+            <PcgStageView
+              outcome={run.pcg}
+              selectedFunId={selectedFunId}
+              onSelectFunId={handleSelectFunId}
+              activeSpan={activeSpan}
+              onSelectSpan={setActiveSpan}
+              activeAnchorId={activeAnchorId}
+              onSelectAnchor={setActiveAnchorId}
             />
           ) : activeStage === "llbc" ? (
             <LlbcStageView
               outcome={run.llbc}
               selectedFunId={selectedFunId}
-              onSelectFunId={setSelectedFunId}
+              onSelectFunId={handleSelectFunId}
               activeSpan={activeSpan}
               onSelectSpan={setActiveSpan}
+              activeAnchorId={activeAnchorId}
+              onSelectAnchor={setActiveAnchorId}
             />
           ) : activeStage === "whyml" ? (
             <WhymlStageView
               outcome={run.whyml}
               selectedFunId={selectedFunId}
-              onSelectFunId={setSelectedFunId}
+              onSelectFunId={handleSelectFunId}
               activeSpan={activeSpan}
               onSelectSpan={setActiveSpan}
             />
@@ -282,7 +381,7 @@ export default function App() {
             <VerifyStageView
               outcome={run.verify}
               selectedFunId={selectedFunId}
-              onSelectFunId={setSelectedFunId}
+              onSelectFunId={handleSelectFunId}
               activeSpan={activeSpan}
               onSelectSpan={setActiveSpan}
             />
