@@ -303,6 +303,7 @@ and builtin_fun_id_of_json (ctx : of_json_ctx) (js : json) :
     | `Assoc [ ("PtrFromParts", ptr_from_parts) ] ->
         let* ptr_from_parts = ref_kind_of_json ctx ptr_from_parts in
         Ok (PtrFromParts ptr_from_parts)
+    | `String "SpecSplitCase" -> Ok SpecSplitCase
     | _ -> Error "")
 
 and builtin_impl_data_of_json (ctx : of_json_ctx) (js : json) :
@@ -506,6 +507,7 @@ and contract_assert_kind_of_json (ctx : of_json_ctx) (js : json) :
     (match js with
     | `String "Assert" -> Ok CAssert
     | `String "Assume" -> Ok CAssume
+    | `String "SplitCase" -> Ok CSplitCase
     | _ -> Error "")
 
 and copy_non_overlapping_of_json (ctx : of_json_ctx) (js : json) :

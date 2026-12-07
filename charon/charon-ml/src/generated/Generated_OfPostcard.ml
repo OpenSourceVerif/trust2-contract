@@ -284,6 +284,7 @@ and builtin_fun_id_of_postcard (ctx : of_postcard_ctx) (st : postcard_state) :
      | 14 ->
          let* x_0 = ref_kind_of_postcard ctx st in
          Ok (PtrFromParts x_0)
+     | 15 -> Ok SpecSplitCase
      | _ -> Error ("unknown enum variant tag: " ^ string_of_int __tag))
 
 and builtin_impl_data_of_postcard (ctx : of_postcard_ctx) (st : postcard_state)
@@ -477,6 +478,7 @@ and contract_assert_kind_of_postcard (ctx : of_postcard_ctx)
      match __tag with
      | 0 -> Ok CAssert
      | 1 -> Ok CAssume
+     | 2 -> Ok CSplitCase
      | _ -> Error ("unknown enum variant tag: " ^ string_of_int __tag))
 
 and copy_non_overlapping_of_postcard (ctx : of_postcard_ctx)

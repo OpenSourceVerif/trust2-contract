@@ -858,9 +858,9 @@ fn split_case_preserves_the_inline_capture_and_rejects_moved_places() {
         .iter()
         .filter_map(|stmt| match &stmt.kind {
             charon_lib::llbc_ast::StatementKind::ContractAssert {
-                kind,
+                kind: ContractAssertKind::SplitCase,
                 spec_closure_id,
-            } if kind.to_string() == "split_case" => Some(*spec_closure_id),
+            } => Some(*spec_closure_id),
             _ => None,
         })
         .collect();
@@ -879,6 +879,6 @@ fn split_case_preserves_the_inline_capture_and_rejects_moved_places() {
             let _ = moved.0;
         }
         "#,
-        "moved",
+        "cannot read moved or uninitialized value in specification",
     );
 }

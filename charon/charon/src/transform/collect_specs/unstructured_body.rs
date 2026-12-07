@@ -627,7 +627,8 @@ impl Transform {
                 BuiltinFunId::SpecPrecondition
                 | BuiltinFunId::SpecPostcondition
                 | BuiltinFunId::SpecAssert
-                | BuiltinFunId::SpecAssume => {
+                | BuiltinFunId::SpecAssume
+                | BuiltinFunId::SpecSplitCase => {
                     unreachable!(
                         "host-level specifications are extracted and erased before mir_borrowck"
                     );

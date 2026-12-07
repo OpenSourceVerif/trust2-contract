@@ -24,7 +24,7 @@
     "chapter": "invariants.md"
   },
   "ContractStatement": {
-    "definition": "Assertion | Assumption",
+    "definition": "Assertion | Assumption | SplitCase",
     "chapter": "statements.md"
   },
   "Condition": {
@@ -74,5 +74,9 @@
   "Assumption": {
     "definition": "\"contract_assume\" \"!\" \"(\" Condition \")\" \";\"",
     "chapter": "assumptions.md"
+  },
+  "SplitCase": {
+    "definition": "\"split_case\" \"!\" \"(\" Condition \")\" \";\"",
+    "chapter": "statements.md"
   }
 }

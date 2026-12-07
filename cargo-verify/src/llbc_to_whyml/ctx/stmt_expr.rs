@@ -25,7 +25,7 @@ use why3_ptree::{
     expr::{AssertionKind, RsKind},
     ity::Mask,
     loc::Position,
-    ptree::{Expr, ExprDesc, Ident, Qualid},
+    ptree::{Expr, ExprDesc, Ident, Qualid, TermDesc},
     ptree_helpers,
 };
 
@@ -312,19 +312,37 @@ impl<'a> Ctx<'a> {
             kind: ContractAssertKind,
             spec_closure_id: SpecClosureId,
         ) -> Result<Expr> {
-            let expr = ptree_helpers::expr(
-                Position::default(),
-                ExprDesc::Assert(
-                    match kind {
-                        ContractAssertKind::Assert => AssertionKind::Assert,
-                        ContractAssertKind::Assume => AssertionKind::Assume,
-                    },
-                    self_.translate_spec_closure(
-                        &self_.crate_.spec_closures[spec_closure_id],
-                        &self_.name_map.spec_closure_names[spec_closure_id],
-                    )?,
-                ),
-            );
+            let predicate = self_.translate_spec_closure(
+                &self_.crate_.spec_closures[spec_closure_id],
+                &self_.name_map.spec_closure_names[spec_closure_id],
+            )?;
+            let desc = match kind {
+                ContractAssertKind::Assert => ExprDesc::Assert(AssertionKind::Assert, predicate),
+                ContractAssertKind::Assume => ExprDesc::Assert(AssertionKind::Assume, predicate),
+                ContractAssertKind::SplitCase => {
+                    let negation = ptree_helpers::term(
+                        Position::default(),
+                        TermDesc::Not(Box::new(predicate.clone())),
+                    );
+                    // Preserve each branch's guard as a hypothesis for Why3's VC splitter.
+                    // Both assumptions are established by entering their respective branches.
+                    ExprDesc::If(
+                        Box::new(ptree_helpers::expr(
+                            Position::default(),
+                            ExprDesc::Pure(predicate.clone()),
+                        )),
+                        Box::new(ptree_helpers::expr(
+                            Position::default(),
+                            ExprDesc::Assert(AssertionKind::Assume, predicate),
+                        )),
+                        Box::new(ptree_helpers::expr(
+                            Position::default(),
+                            ExprDesc::Assert(AssertionKind::Assume, negation),
+                        )),
+                    )
+                }
+            };
+            let expr = ptree_helpers::expr(Position::default(), desc);
             Ok(sequence_expr(trailing_expr, expr))
         }
 

@@ -754,6 +754,7 @@ let builtin_fun_id_to_string (fid : T.builtin_fun_id) : string =
   | SpecOld -> "SpecOld"
   | SpecAssert -> "SpecAssert"
   | SpecAssume -> "SpecAssume"
+  | SpecSplitCase -> "SpecSplitCase"
   | ArrayToSliceShared -> "ArrayToSliceShared"
   | ArrayToSliceMut -> "ArrayToSliceMut"
   | ArrayRepeat -> "ArrayRepeat"

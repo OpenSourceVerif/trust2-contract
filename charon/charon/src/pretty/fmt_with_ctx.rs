@@ -338,6 +338,7 @@ impl Display for BuiltinFunId {
             BuiltinFunId::SpecOld => "SpecOld",
             BuiltinFunId::SpecAssert => "SpecAssert",
             BuiltinFunId::SpecAssume => "SpecAssume",
+            BuiltinFunId::SpecSplitCase => "SpecSplitCase",
             BuiltinFunId::ArrayToSliceShared => "ArrayToSliceShared",
             BuiltinFunId::ArrayToSliceMut => "ArrayToSliceMut",
             BuiltinFunId::ArrayRepeat => "ArrayRepeat",
@@ -438,6 +439,7 @@ impl Display for ContractAssertKind {
             match self {
                 ContractAssertKind::Assert => "contract_assert",
                 ContractAssertKind::Assume => "contract_assume",
+                ContractAssertKind::SplitCase => "split_case",
             },
         )
     }

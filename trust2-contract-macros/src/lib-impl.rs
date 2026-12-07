@@ -28,6 +28,11 @@ pub fn contract_assume(expr: TokenStream) -> TokenStream {
 }
 
 #[proc_macro]
+pub fn split_case(expr: TokenStream) -> TokenStream {
+    r#impl::split_case(expr.into()).into()
+}
+
+#[proc_macro]
 pub fn forall(expr: TokenStream) -> TokenStream {
     r#impl::forall(expr.into()).into()
 }
