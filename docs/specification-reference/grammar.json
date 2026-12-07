@@ -76,11 +76,15 @@
     "chapter": "assumptions.md"
   },
   "ConditionList": {
-    "definition": "Condition (\";\" Condition)* \";\"?",
+    "definition": "(LetBinding \";\" | Condition \";\")* Condition \";\"?",
     "chapter": "expressions.md"
   },
   "LoopInvariant": {
     "definition": "\"loop_invariant\" \"!\" \"{\" \"[\" ConditionList \"]\" RustLoop \"}\"",
     "chapter": "statements.md"
+  },
+  "LetBinding": {
+    "definition": "\"let\" IDENTIFIER \"=\" Expr",
+    "chapter": "expressions.md"
   }
 }

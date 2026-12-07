@@ -21,15 +21,16 @@ macro_rules! parse_macro_input {
 pub fn precondition(expr: TokenStream, item: TokenStream) -> TokenStream {
     let crate_name_ident = crate_name_ident();
     let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
-    let expr = match parse::Conditions::parse_terminated.parse2(expr) {
-        Ok(conditions) => {
-            let mut conditions = conditions.into_iter();
-            let Some(first) = conditions.next() else {
-                return Error::new(Span::call_site(), "expected at least one precondition")
-                    .into_compile_error();
-            };
-            parse::conjoin(first, conditions)
-        }
+    let mut conditions = match parse::Conditions::parse_terminated.parse2(expr) {
+        Ok(conditions) => conditions.into_iter(),
+        Err(err) => return err.into_compile_error(),
+    };
+    let Some(first) = conditions.next() else {
+        return Error::new(Span::call_site(), "expected at least one precondition")
+            .into_compile_error();
+    };
+    let expr = match parse::lower_conditions(first, conditions) {
+        Ok(expr) => expr,
         Err(err) => return err.into_compile_error(),
     };
     let mut item = parse_macro_input!(item as ItemFn);
@@ -60,7 +61,9 @@ pub fn postcondition(expr: TokenStream, item: TokenStream) -> TokenStream {
         return Error::new(Span::call_site(), "expected at least one postcondition")
             .into_compile_error();
     };
-    let expr = if is_list {
+    let starts_with_binding =
+        matches!(&expr, Expr::Closure(closure) if matches!(*closure.body, Expr::Let(_)));
+    let expr = if is_list || starts_with_binding {
         let Expr::Closure(mut closure) = expr else {
             return Error::new_spanned(
                 expr,
@@ -68,8 +71,11 @@ pub fn postcondition(expr: TokenStream, item: TokenStream) -> TokenStream {
             )
             .into_compile_error();
         };
-        if conditions.len() != 0 {
-            let body = parse::conjoin(*closure.body, conditions);
+        if conditions.len() != 0 || starts_with_binding {
+            let body = match parse::lower_conditions(*closure.body, conditions) {
+                Ok(body) => body,
+                Err(err) => return err.into_compile_error(),
+            };
             // An explicit closure return type requires a block body in Rust.
             closure.body = Box::new(parse_quote! { { #body } });
         }
@@ -182,7 +188,10 @@ pub fn loop_invariant(input: TokenStream) -> TokenStream {
         return Error::new(Span::call_site(), "expected at least one loop invariant")
             .into_compile_error();
     };
-    let predicate = parse::conjoin(first, conditions);
+    let predicate = match parse::lower_conditions(first, conditions) {
+        Ok(predicate) => predicate,
+        Err(err) => return err.into_compile_error(),
+    };
     let marker: syn::Stmt = parse_quote! {
         {
             ::#crate_name_ident::internal::anchor(0);
@@ -291,6 +300,23 @@ mod tests {
             parse::<ItemFn>(expect).unwrap(),
             parse::<ItemFn>(result).unwrap(),
         );
+    }
+
+    #[test]
+    fn condition_lists_diagnose_incomplete_or_invalid_bindings() {
+        let item = quote! { fn f() {} };
+        for result in [
+            precondition(quote! { true; let unused = 1; }, item.clone()),
+            postcondition(quote! { |r| let unused = r }, item.clone()),
+            loop_invariant(quote! { [let unused = 1;] loop { break; } }),
+        ] {
+            assert!(
+                result.to_string().contains("expected a Boolean condition after"),
+                "{result}",
+            );
+        }
+        let result = precondition(quote! { let (a, b) = (0, 1); a < b; }, item);
+        assert!(result.to_string().contains("expected an identifier"));
     }
 
     #[test]

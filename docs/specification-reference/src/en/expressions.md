@@ -4,7 +4,7 @@
 
 Logic expressions form the conditions used in contracts, statement annotations, and type invariants. They use Rust expressions together with quantifiers, implication, and an old-state marker.
 
-{{#syntax Condition ConditionList Expr Arguments Field UnaryOp BinaryOp}}
+{{#syntax Condition ConditionList LetBinding Expr Arguments Field UnaryOp BinaryOp}}
 
 {{#rule contract.expression.intro}}
 
@@ -15,6 +15,21 @@ A `Condition` must have type `bool`. Subexpressions may have other Rust types: f
 Names refer to bindings in scope. Field access, dereferencing, indexing, and function or method calls use Rust typing and borrowing rules. Parentheses group expressions without changing their value.
 
 Integer expressions use Rust integer types, including their finite ranges and arithmetic checks. The specification interface does not introduce mathematical integers or real numbers. An expression that indexes a collection must also satisfy the index bounds; appearing in a specification does not remove that requirement.
+
+
+## Bindings in condition lists
+
+In a precondition, postcondition, or loop invariant list, `let name = expression;` binds an immutable name for the rest of that list. The initializer can read any name already in scope. A later binding of the same name shadows the earlier one.
+
+Clauses are evaluated in order. A false condition short-circuits the rest of the list, including later initializers. The list ends with a Boolean condition. Separate attributes and loop invariants each have their own scope.
+
+```rust,ignore
+#[precondition(value <= 10; let next = value + 1; next <= 11;)]
+#[postcondition(|result| let expected = value + 1; result == expected;)]
+pub fn increment(value: u32) -> u32 {
+    value + 1
+}
+```
 
 ## Operator precedence <a id="operators"></a>
 

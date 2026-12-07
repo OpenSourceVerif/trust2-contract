@@ -4,7 +4,7 @@
 
 逻辑表达式构成契约、语句标注和类型不变式中的条件。它们使用 Rust 表达式，并扩展了量词、蕴含和旧状态标记。
 
-{{#syntax Condition ConditionList Expr Arguments Field UnaryOp BinaryOp}}
+{{#syntax Condition ConditionList LetBinding Expr Arguments Field UnaryOp BinaryOp}}
 
 {{#rule contract.expression.intro}}
 
@@ -15,6 +15,20 @@
 名称引用作用域内的绑定。字段访问、解引用、索引、函数调用和方法调用遵循 Rust 的类型与借用规则。圆括号用于分组，不改变表达式的值。
 
 整数表达式使用 Rust 整数类型，遵循其有限取值范围和算术检查。规约接口没有引入数学整数或实数。访问集合元素的表达式同样必须满足索引边界要求；表达式出现在规约中不会免除这一要求。
+
+## 条件列表中的绑定
+
+前置条件、后置条件和循环不变式的列表都可以写 `let name = expression;`。绑定是不可变的，作用域从下一项开始，到当前列表结束。初始化表达式可以引用此前已在作用域中的名字。同名绑定遮蔽前一个绑定。
+
+列表按书写顺序求值。某项条件为假时，后续条件和绑定的初始化表达式都会短路。列表须以布尔条件结束。每个契约属性和循环不变式各有自己的作用域。
+
+```rust,ignore
+#[precondition(value <= 10; let next = value + 1; next <= 11;)]
+#[postcondition(|result| let expected = value + 1; result == expected;)]
+pub fn increment(value: u32) -> u32 {
+    value + 1
+}
+```
 
 ## 运算符 <a id="operators"></a>
 

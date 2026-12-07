@@ -18,7 +18,7 @@ Function parameters and method receivers are referenced from the surrounding sco
 
 ## Semicolon-separated lists
 
-In `#[postcondition(|r| P; Q;)]`, all clauses share the return value binder `r`. The list has at least one clause and an optional trailing semicolon. Each clause is a Rust Boolean expression. Evaluation short-circuits in source order, as in `#[postcondition(|r| (P) && (Q))]`. Semicolons inside a block expression follow Rust's block rules.
+In `#[postcondition(|r| P; Q;)]`, all clauses share the return value binder `r`. The list has at least one clause and an optional trailing semicolon. Clauses can be Boolean expressions or [local bindings](expressions.md#bindings-in-condition-lists). With Boolean expressions alone, evaluation short-circuits in source order, as in `#[postcondition(|r| (P) && (Q))]`. Semicolons inside a block expression follow Rust's block rules.
 
 ```rust,ignore
 #[postcondition(|r| r >= a; r >= b;)]
