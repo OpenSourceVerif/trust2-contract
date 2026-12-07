@@ -6,5 +6,5 @@ module Char
   use export int.Int
 
   val function cmp (a : t) (b : t) : BV8.t
-    ensures { result = if a < b then BV8.ones else if a = b then BV8.zeros else BV8.one }
+    ensures { result = if a < b then BV8.minus_one else if a = b then BV8.zeros else BV8.one }
 end

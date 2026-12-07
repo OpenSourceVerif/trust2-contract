@@ -25,7 +25,7 @@ ocaml-format = "0.1.1"
 rustc_apfloat = "0.2.3"
 serde_json = "1.0.151"
 tempfile = "3.27.0"
-why3-ptree = "0.3.0"
+why3-ptree = "0.4.0"
 yansi = { version = "1.0.1", features = ["detect-tty", "detect-env"] }
 
 [dev-dependencies]
