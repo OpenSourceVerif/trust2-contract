@@ -617,7 +617,7 @@ fn classify_semantic_anchor(
                 Edge::Borrow {
                     borrowed, assigned, ..
                 },
-        } if assigned.base_label.is_none() => Some((
+        } => Some((
             "resolve",
             format!(
                 "Resolve {} → restore {}{cond_suffix}",
@@ -631,7 +631,7 @@ fn classify_semantic_anchor(
                 Edge::CallAbstraction {
                     callee, from, to, ..
                 },
-        } if to.base_label.is_none() => {
+        } => {
             let fmt = krate.into_fmt();
             let callee_name = krate.item_short_name(*callee).to_string_with_ctx(&fmt);
             Some((
@@ -1016,8 +1016,9 @@ fn reconstruct_anchored_llbc(
     let run = panic::catch_unwind(AssertUnwindSafe(|| -> Option<Box<[LlbcStmtNode]>> {
         let mut temp_krate = krate.clone();
         // Disable borrowck audit during our visualization-only control-flow reconstruction.
+        // Keep `spec_closures` intact so inline `contract_assert!` terminators in `fun_id`
+        // reconstruct and format cleanly without dangling `SpecClosureId`s.
         temp_krate.borrowck = None;
-        temp_krate.spec_closures.clear();
         temp_krate.spec_bodies.clear();
 
         // Strip all other function bodies so `ullbc_to_llbc` only processes `fun_id`.

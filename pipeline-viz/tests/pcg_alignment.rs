@@ -1,0 +1,185 @@
+//! End-to-end integration tests for Slide P4–P7 dual-track borrow migration, ULLBC-PCG analysis,
+//! and structured LLBC anchor placement reconstruction.
+
+use pipeline_viz::{
+    model::{
+        CfgBorrowckView, CompileTarget, LlbcStmtNode, PcgFunctionOutcome, PresetEntry, StageOutcome,
+    },
+    presets::discover_presets,
+    runner::PipelineRunner,
+};
+use std::path::PathBuf;
+
+/// Returns the workspace root directory above `pipeline-viz/`.
+fn workspace_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("pipeline-viz resides inside workspace root")
+        .to_path_buf()
+}
+
+/// Checks recursively whether `nodes` contains `LlbcStmtNode::PcgAnchor` with `target_anchor_id`.
+fn contains_anchor(nodes: &[LlbcStmtNode], target_anchor_id: u32) -> bool {
+    nodes.iter().any(|node| match node {
+        LlbcStmtNode::PcgAnchor { anchor_id, .. } => *anchor_id == target_anchor_id,
+        LlbcStmtNode::If {
+            then_body,
+            else_body,
+            ..
+        } => {
+            contains_anchor(then_body, target_anchor_id)
+                || contains_anchor(else_body, target_anchor_id)
+        }
+        LlbcStmtNode::Switch { arms, .. } => {
+            arms.iter().any(|a| contains_anchor(&a.body, target_anchor_id))
+        }
+        LlbcStmtNode::Loop { body, .. } => contains_anchor(body, target_anchor_id),
+        LlbcStmtNode::Leaf { .. } | LlbcStmtNode::SpecOp { .. } => false,
+    })
+}
+
+/// Checks recursively whether `nodes` contains an inline `SpecOp` (`contract_assert` / `contract_assume`).
+fn contains_spec_op(nodes: &[LlbcStmtNode]) -> bool {
+    nodes.iter().any(|node| match node {
+        LlbcStmtNode::SpecOp { .. } => true,
+        LlbcStmtNode::If {
+            then_body,
+            else_body,
+            ..
+        } => contains_spec_op(then_body) || contains_spec_op(else_body),
+        LlbcStmtNode::Switch { arms, .. } => arms.iter().any(|a| contains_spec_op(&a.body)),
+        LlbcStmtNode::Loop { body, .. } => contains_spec_op(body),
+        LlbcStmtNode::Leaf { .. } | LlbcStmtNode::PcgAnchor { .. } => false,
+    })
+}
+
+/// Verifies Slides P4–P7 invariants across `06_choose_write_pcg` and `07_borrow_migration_and_resolve`.
+#[test]
+fn pcg_roadmap_alignment_end_to_end() {
+    let root = workspace_root();
+    let presets = discover_presets(&root);
+    let find_case = |slug_target: &str| -> Box<str> {
+        presets
+            .iter()
+            .find_map(|p| match p {
+                PresetEntry::Case { slug, code, .. } if slug.as_ref() == slug_target => {
+                    Some(code.clone())
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing showcase preset {slug_target}"))
+    };
+
+    let runner = PipelineRunner::new(root).expect("failed to initialize PipelineRunner");
+
+    // 1. Slide P4 & P6: `choose_write` branch join-edge `Expand(p)` -> `if-else` LLBC placement + postcondition.
+    let run06 = runner
+        .execute(&CompileTarget::InlineSource {
+            code: find_case("06_choose_write_pcg"),
+        })
+        .expect("06_choose_write_pcg execution failed");
+
+    let StageOutcome::Ready { data: ullbc06, .. } = &run06.ullbc else {
+        panic!("expected ULLBC Ready on 06_choose_write_pcg");
+    };
+    let cw_ullbc = ullbc06
+        .functions
+        .iter()
+        .find(|f| f.short_name.as_ref() == "choose_write")
+        .expect("choose_write missing in ULLBC");
+    assert_eq!(
+        cw_ullbc.specs.len(),
+        1,
+        "Slide P4 [R | S] reunion must preserve choose_write postcondition alongside borrowck export"
+    );
+    assert!(
+        matches!(
+            cw_ullbc.final_cfg.as_ref().and_then(|c| c.borrowck.as_ref()),
+            Some(CfgBorrowckView::Adapted { loans, .. }) if !loans.is_empty()
+        ),
+        "choose_write normalized ULLBC must carry adapted NLL loans"
+    );
+
+    let StageOutcome::Ready { data: pcg06, .. } = &run06.pcg else {
+        panic!("expected PCG Ready on 06_choose_write_pcg");
+    };
+    let cw_pcg = pcg06
+        .functions
+        .iter()
+        .find_map(|f| match f {
+            PcgFunctionOutcome::Analyzed {
+                short_name, data, ..
+            } if short_name.as_ref() == "choose_write" => Some(data),
+            _ => None,
+        })
+        .expect("choose_write must be analyzed by ullbc-pcg");
+
+    let join_expand = cw_pcg
+        .anchors
+        .iter()
+        .find(|a| a.kind == "expand" && a.edge_to_block.is_some())
+        .expect("expected incoming join-edge Expand(p) anchor on choose_write");
+
+    let placed_in_else = cw_pcg.anchored_llbc.iter().any(|node| match node {
+        LlbcStmtNode::If { else_body, .. } => contains_anchor(else_body, join_expand.anchor_id),
+        _ => false,
+    });
+    assert!(
+        placed_in_else,
+        "join-edge Expand(p) anchor [{}] must reconstruct inside structured LLBC `if-else` branch",
+        join_expand.code
+    );
+
+    // 2. Slide P5 & P7: synthetic borrow migration, 4-phase trace, and early NLL expiry before `contract_assert!`.
+    let run07 = runner
+        .execute(&CompileTarget::InlineSource {
+            code: find_case("07_borrow_migration_and_resolve"),
+        })
+        .expect("07_borrow_migration_and_resolve execution failed");
+
+    let StageOutcome::Ready { data: ullbc07, .. } = &run07.ullbc else {
+        panic!("expected ULLBC Ready on 07_borrow_migration_and_resolve");
+    };
+    let ta_ullbc = ullbc07
+        .functions
+        .iter()
+        .find(|f| f.short_name.as_ref() == "transfer_and_assert")
+        .expect("transfer_and_assert missing in ULLBC");
+    let final_cfg07 = ta_ullbc.final_cfg.as_ref().expect("missing final_cfg");
+    let has_synthetic_migrated_point = final_cfg07.blocks.iter().any(|b| {
+        b.statements
+            .iter()
+            .any(|s| s.borrow_point.as_ref().is_some_and(|bp| bp.synthetic))
+    });
+    assert!(
+        has_synthetic_migrated_point,
+        "Slide P5 normalized ULLBC must track synthetic inserted points in migrated borrow sets"
+    );
+
+    let StageOutcome::Ready { data: pcg07, .. } = &run07.pcg else {
+        panic!("expected PCG Ready on 07_borrow_migration_and_resolve");
+    };
+    let ta_pcg = pcg07
+        .functions
+        .iter()
+        .find_map(|f| match f {
+            PcgFunctionOutcome::Analyzed {
+                short_name, data, ..
+            } if short_name.as_ref() == "transfer_and_assert" => Some(data),
+            _ => None,
+        })
+        .expect("transfer_and_assert must be analyzed by ullbc-pcg");
+
+    assert!(
+        ta_pcg.points.iter().all(|pt| pt.phases.len() == 4),
+        "Slide P7 every analyzed point must expose all 4 PCG phases"
+    );
+    assert!(
+        ta_pcg.anchors.iter().any(|a| a.kind == "resolve"),
+        "early NLL borrow expiry before contract_assert! must synthesize a Resolve anchor"
+    );
+    assert!(
+        contains_spec_op(&ta_pcg.anchored_llbc),
+        "inline contract_assert! SpecOp must be preserved inside anchored structured LLBC"
+    );
+}
