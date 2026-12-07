@@ -1,7 +1,6 @@
 use trust2_contract::prelude::*;
 
-#[postcondition(|c| c >= a)]
-#[postcondition(|c| c >= b)]
+#[postcondition(|c| c >= a; c >= b;)]
 pub fn max(a: i32, b: i32) -> i32 {
     if a > b { a } else { b }
 }
