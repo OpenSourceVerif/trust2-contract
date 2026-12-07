@@ -321,6 +321,8 @@ and fun_decl = {
 and fun_specs = {
   preconditions : spec_closure list;
   postconditions : spec_closure list;
+  trusted : bool;
+      (** The verifier uses the contract and skips proof of the implementation. *)
 }
 
 (** A (group of) top-level declaration(s), properly reordered. "G" stands for

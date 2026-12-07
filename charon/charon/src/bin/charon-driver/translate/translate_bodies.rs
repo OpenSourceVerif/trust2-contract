@@ -760,6 +760,10 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
         let mut pending = charon_lib::transform::collect_specs::PendingFunSpecs::default();
 
         for site in sites {
+            if matches!(site.kind, crate::spec_mir::HostSpecKind::Trusted) {
+                pending.trusted = true;
+                continue;
+            }
             let span = self.translate_span(&site.span);
             let mut captures = Vec::with_capacity(site.captures.len());
             {
@@ -806,6 +810,7 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
                 captures,
             };
             match site.kind {
+                crate::spec_mir::HostSpecKind::Trusted => unreachable!(),
                 crate::spec_mir::HostSpecKind::Precondition => {
                     pending.preconditions.push(pending_closure);
                 }

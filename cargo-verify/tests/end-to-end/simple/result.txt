@@ -4,4 +4,5 @@ exit status: ExitStatus(unix_wait_status(0))
 max''_simple: ✅
 square''_simple: ✅
 strict_sub''_simple: ✅
+use_trusted_contract''_simple: ✅
 

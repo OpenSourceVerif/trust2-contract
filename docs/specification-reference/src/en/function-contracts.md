@@ -4,7 +4,7 @@
 
 A function contract specifies conditions required when a function is called and conditions guaranteed when it returns normally.
 
-{{#syntax FunctionContract}}
+{{#syntax FunctionContract Trusted}}
 
 {{#rule contract.function.intro}}
 
@@ -47,6 +47,24 @@ impl Counter {
     pub fn get(&self) -> u32 {
         self.value
     }
+}
+```
+
+
+## Trusted contracts
+
+`#[trusted]` tells the verifier to use a function's declared contract without proving its body. The same-crate caller still has to establish every precondition and can then use the postconditions. Why3 receives an abstract `val` declaration. An ordinary Rust build uses the original implementation.
+
+Use the attribute on a safe, non-generic synchronous Rust function with a body and by-value fixed-width integers, booleans, characters, or unit as parameter and return types. Recursive groups and bodyless declarations are outside this interface. The Rust compiler and Charon still process the implementation. The author of the trusted contract is responsible for its guarantees and for whether the implementation fits the effect and termination assumptions of the model.
+
+```rust,ignore
+use trust2_contract::prelude::*;
+
+#[trusted]
+#[precondition(x >= 0)]
+#[postcondition(|r| r >= 0)]
+pub fn nonnegative(x: i32) -> i32 {
+    x
 }
 ```
 

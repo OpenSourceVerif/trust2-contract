@@ -12,6 +12,12 @@ pub fn postcondition(attr: TokenStream, item: TokenStream) -> TokenStream {
     r#impl::postcondition(attr.into(), item.into()).into()
 }
 
+/// Uses the annotated function's contract as an explicit verification assumption.
+#[proc_macro_attribute]
+pub fn trusted(attr: TokenStream, item: TokenStream) -> TokenStream {
+    r#impl::trusted(attr.into(), item.into()).into()
+}
+
 #[proc_macro_attribute]
 pub fn invariant(attr: TokenStream, item: TokenStream) -> TokenStream {
     r#impl::invariant(attr.into(), item.into()).into()

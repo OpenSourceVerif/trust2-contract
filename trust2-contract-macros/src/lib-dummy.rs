@@ -10,6 +10,12 @@ pub fn postcondition(_attr: TokenStream, item: TokenStream) -> TokenStream {
     item
 }
 
+/// Uses the annotated function's contract as an explicit verification assumption.
+#[proc_macro_attribute]
+pub fn trusted(_attr: TokenStream, item: TokenStream) -> TokenStream {
+    item
+}
+
 #[proc_macro_attribute]
 pub fn invariant(_attr: TokenStream, item: TokenStream) -> TokenStream {
     item

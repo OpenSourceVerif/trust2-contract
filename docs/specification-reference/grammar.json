@@ -4,7 +4,7 @@
     "chapter": "specifications.md"
   },
   "FunctionContract": {
-    "definition": "Precondition | Postcondition",
+    "definition": "Precondition | Postcondition | Trusted",
     "chapter": "function-contracts.md"
   },
   "Precondition": {
@@ -74,5 +74,9 @@
   "Assumption": {
     "definition": "\"contract_assume\" \"!\" \"(\" Condition \")\" \";\"",
     "chapter": "assumptions.md"
+  },
+  "Trusted": {
+    "definition": "\"#\" \"[\" \"trusted\" \"]\"",
+    "chapter": "function-contracts.md"
   }
 }

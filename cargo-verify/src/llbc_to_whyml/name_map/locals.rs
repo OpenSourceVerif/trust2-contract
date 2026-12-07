@@ -68,7 +68,6 @@ impl<'a> LocalMapper<'a> {
     fn traverse_spec_closures(&mut self, block: &Block, depth: usize) {
         for stmt in &block.statements {
             match &stmt.kind {
-                StatementKind::InlineAsm { .. } => todo!(),
                 StatementKind::Switch(Switch::If(_, block_t, block_f)) => {
                     self.traverse_spec_closures(block_t, depth);
                     self.traverse_spec_closures(block_f, depth);

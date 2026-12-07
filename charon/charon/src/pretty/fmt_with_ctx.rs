@@ -722,6 +722,9 @@ impl<C: AstFormatter> FmtWithCtx<C> for FunDeclRef {
 impl<C: AstFormatter> FmtWithCtx<C> for FunSpecs {
     fn fmt_with_ctx(&self, ctx: &C, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let ctx = &ctx.increase_indent();
+        if self.trusted {
+            write!(f, "\n{}trusted", ctx.indent())?;
+        }
         for precondition in &self.preconditions {
             writeln!(f)?;
             precondition.fmt_with_ctx_and_kind(f, ctx, "precondition", true)?;

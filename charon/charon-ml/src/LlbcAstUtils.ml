@@ -107,14 +107,14 @@ class ['self] map_crate =
       { captures; body }
 
     method visit_fun_specs env (specs : fun_specs) : fun_specs =
-      let { preconditions; postconditions } = specs in
+      let { preconditions; postconditions; _ } = specs in
       let preconditions =
         List.map (self#visit_spec_closure env) preconditions
       in
       let postconditions =
         List.map (self#visit_spec_closure env) postconditions
       in
-      { preconditions; postconditions }
+      { specs with preconditions; postconditions }
 
     method visit_fun_decl env (decl : fun_decl) : fun_decl =
       let {
@@ -283,7 +283,7 @@ class ['self] iter_crate =
       self#visit_body env body
 
     method visit_fun_specs env (specs : fun_specs) : unit =
-      let { preconditions; postconditions } = specs in
+      let { preconditions; postconditions; _ } = specs in
       List.iter (self#visit_spec_closure env) preconditions;
       List.iter (self#visit_spec_closure env) postconditions
 

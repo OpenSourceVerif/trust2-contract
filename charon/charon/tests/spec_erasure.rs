@@ -861,10 +861,5 @@ fn trusted_marker_preserves_precondition_and_postcondition() {
     assert_eq!(fun.specs.preconditions.len(), 1);
     assert_eq!(fun.specs.postconditions.len(), 1);
 
-    let dumped = serde_json::to_value(krate).unwrap();
-    assert!(dumped["fun_decls"].as_array().is_some_and(|entries| {
-        entries
-            .iter()
-            .any(|entry| entry["specs"]["trusted"] == true)
-    }));
+    assert!(fun.specs.trusted);
 }

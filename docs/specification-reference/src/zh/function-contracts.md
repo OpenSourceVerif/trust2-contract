@@ -4,7 +4,7 @@
 
 函数契约规定调用函数时需要满足的条件，以及函数正常返回时保证的条件。
 
-{{#syntax FunctionContract}}
+{{#syntax FunctionContract Trusted}}
 
 {{#rule contract.function.intro}}
 
@@ -47,6 +47,24 @@ impl Counter {
     pub fn get(&self) -> u32 {
         self.value
     }
+}
+```
+
+
+## 受信契约
+
+`#[trusted]` 要求验证器采用函数已声明的契约，跳过函数体的证明。同一 crate 内的调用者仍须建立所有前置条件，之后可以使用后置条件。Why3 收到的是抽象 `val` 声明。普通 Rust 构建仍使用原来的函数体。
+
+该属性适用于有函数体的安全、非泛型同步 Rust 函数。参数和返回值限于按值传递的定宽整数、布尔、字符和单元类型。递归组和无体声明需要独立支持。Rust 编译器与 Charon 仍会处理函数实现。契约作者负责确认实现满足声明的保证，以及实现的副作用和终止行为与验证模型的假设一致。
+
+```rust,ignore
+use trust2_contract::prelude::*;
+
+#[trusted]
+#[precondition(x >= 0)]
+#[postcondition(|r| r >= 0)]
+pub fn nonnegative(x: i32) -> i32 {
+    x
 }
 ```
 

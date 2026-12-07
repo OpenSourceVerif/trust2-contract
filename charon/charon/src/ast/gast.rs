@@ -244,6 +244,8 @@ pub struct SpecClosure {
 pub struct FunSpecs {
     pub preconditions: Vec<SpecClosure>,
     pub postconditions: Vec<SpecClosure>,
+    /// The verifier uses the contract and skips proof of the implementation.
+    pub trusted: bool,
 }
 
 /// A function definition

@@ -17,3 +17,16 @@ pub fn strict_sub(a: u32, b: u32) -> u32 {
 pub fn square(x: u8) -> u8 {
     x * x
 }
+
+#[precondition(x >= 0)]
+#[trusted]
+#[postcondition(|r| r >= 0)]
+pub fn trusted_nonnegative(x: i32) -> i32 {
+    x
+}
+
+#[precondition(x >= 0)]
+#[postcondition(|r| r >= 0)]
+pub fn use_trusted_contract(x: i32) -> i32 {
+    trusted_nonnegative(x)
+}
