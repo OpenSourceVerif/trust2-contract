@@ -54,10 +54,12 @@ pub enum PresetEntry {
 pub enum StageKind {
     /// Surface Rust and proc-macro expansion.
     Source,
-    /// `mir_promoted` specification extraction, host erasure, and anchor legality.
+    /// `mir_promoted` specification extraction, host erasure, and `mir_borrowck` split/reunite.
     Mir,
-    /// Initial and final ULLBC CFGs.
+    /// Initial and normalized ULLBC CFGs with `rustc` borrow-set migration (Slide P5).
     Ullbc,
+    /// Pre-structure `ULLBC-PCG` 4-phase capability solver and anchor placement (Slides P4/P6/P7).
+    Pcg,
     /// Reconstructed structured LLBC AST.
     Llbc,
     /// WhyML `MlwFile` parse tree and formatted `.mlw`.
@@ -183,6 +185,100 @@ pub struct IrLocal {
     pub span: Option<TraceSpan>,
 }
 
+/// Compact badge linking a ULLBC point, CFG edge, or reconstructed LLBC position to a PCG anchor.
+#[derive(Debug, Clone, Serialize)]
+pub struct PcgAnchorRef {
+    /// 0-based anchor identifier within the function.
+    pub anchor_id: u32,
+    /// Short alphabetic marker (`A`, `B`, ..., `AA`) matching PPT Slide 6 notation.
+    pub code: Box<str>,
+    /// Semantic action category (`expand`, `collapse`, `borrow`, `resolve`).
+    pub kind: &'static str,
+    /// Concise human-readable summary (`Expand p → {p.x, p.y}`, `Resolve r|'0`, ...).
+    pub summary: Box<str>,
+}
+
+/// Per-point `rustc` NLL borrow-checker scope record adapted to a ULLBC operation (Slide P5).
+#[derive(Debug, Clone, Serialize)]
+pub struct BorrowPointView {
+    /// `true` when inserted by a ULLBC micro-pass with no loan effect (e.g. `StorageLive`),
+    /// inheriting the boundary's `before` set (`{bw0} → {bw0}`).
+    pub synthetic: bool,
+    /// Active `rustc` loan IDs (`bw0`, `bw1`, ...) before the operation's primary effect.
+    pub loans_before: Box<[u32]>,
+    /// Active `rustc` loan IDs (`bw0`, `bw1`, ...) after the operation's primary effect.
+    pub loans_after: Box<[u32]>,
+    /// Loan ID reserved at this exact assignment (`bw{id}`), if any.
+    pub reserved_loan: Option<u32>,
+}
+
+/// Single `rustc` loan entry adapted to ULLBC coordinates.
+#[derive(Debug, Clone, Serialize)]
+pub struct LoanView {
+    /// `rustc` loan index (`bw0`, `bw1`, ...).
+    pub id: u32,
+    /// Basic block of the reservation assignment in this CFG.
+    pub block: u32,
+    /// Statement index of the reservation assignment within `block`.
+    pub statement_index: u32,
+    /// Borrowed root `LocalId` index.
+    pub borrowed_local: u32,
+    /// Assigned reference `LocalId` index.
+    pub assigned_local: u32,
+    /// Formatted borrowed place (`p.x`, `x`, `(*r)`).
+    pub borrowed_place: Box<str>,
+    /// Formatted destination reference place (`r`, `_6`).
+    pub assigned_place: Box<str>,
+    /// `true` for `&mut`, `false` for shared `&`.
+    pub is_mutable: bool,
+    /// `rustc` NLL region variable index (`'?region`).
+    pub region: u32,
+}
+
+/// Binding from a ULLBC reference local to its `rustc` NLL region variable.
+#[derive(Debug, Clone, Serialize)]
+pub struct RefRegionView {
+    /// Reference `LocalId` index.
+    pub local: u32,
+    /// User-visible variable name, if present.
+    pub local_name: Option<Box<str>>,
+    /// `rustc` NLL region variable index (`'?region`).
+    pub region: u32,
+}
+
+/// Evaluated NLL outlives pair (`'?longer : '?shorter`) exported from `rustc`.
+#[derive(Debug, Clone, Serialize)]
+pub struct OutlivesEdgeView {
+    /// Longer-lived `rustc` region variable index.
+    pub longer: u32,
+    /// Shorter-lived `rustc` region variable index.
+    pub shorter: u32,
+}
+
+/// Function-level `rustc` borrow-checker metadata attached to an initial or normalized ULLBC CFG.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum CfgBorrowckView {
+    /// Complete loan reservations and per-point scope sets aligned to this ULLBC CFG.
+    Adapted {
+        /// Adapter stage identifier (`ullbc-after-mir-translation` or `ullbc-pre-structure-borrowck-v2`).
+        stage: Box<str>,
+        /// Reserved loans in this function.
+        loans: Box<[LoanView]>,
+        /// Reference locals and their `rustc` NLL region variables.
+        ref_regions: Box<[RefRegionView]>,
+        /// Evaluated outlives pairs (`'?longer : '?shorter`).
+        outlives: Box<[OutlivesEdgeView]>,
+    },
+    /// Borrowck adaptation explicitly marked unsupported for this body.
+    Unsupported {
+        /// Adapter stage identifier.
+        stage: Box<str>,
+        /// Reason reported by `charon-driver` or `transform::borrowck::audit`.
+        reason: Box<str>,
+    },
+}
+
 /// Outgoing control-flow edge from a ULLBC basic block terminator.
 #[derive(Debug, Clone, Serialize)]
 pub struct CfgEdge {
@@ -192,6 +288,8 @@ pub struct CfgEdge {
     pub label: Box<str>,
     /// Semantic edge kind (`normal`, `branch`, `unwind`).
     pub kind: &'static str,
+    /// Semantic PCG anchors attached to this CFG transition edge (e.g. `bb2 → bb3` join `Expand`).
+    pub pcg_anchors: Box<[PcgAnchorRef]>,
 }
 
 /// Typed ULLBC statement inside a CFG basic block.
@@ -205,6 +303,10 @@ pub struct UllbcStmtView {
     pub text: Box<str>,
     /// Originating Rust source span.
     pub span: Option<TraceSpan>,
+    /// Adapted `rustc` NLL borrow scope before/after this statement, if available.
+    pub borrow_point: Option<BorrowPointView>,
+    /// Semantic PCG anchors firing at this statement.
+    pub pcg_anchors: Box<[PcgAnchorRef]>,
 }
 
 /// Typed ULLBC block terminator.
@@ -220,6 +322,10 @@ pub struct UllbcTermView {
     pub edges: Box<[CfgEdge]>,
     /// Originating Rust source span.
     pub span: Option<TraceSpan>,
+    /// Adapted `rustc` NLL borrow scope before/after this terminator, if available.
+    pub borrow_point: Option<BorrowPointView>,
+    /// Semantic PCG anchors firing at this terminator.
+    pub pcg_anchors: Box<[PcgAnchorRef]>,
 }
 
 /// Single basic block in a ULLBC CFG.
@@ -240,6 +346,8 @@ pub struct UllbcCfg {
     pub locals: Box<[IrLocal]>,
     /// Contiguous CFG basic blocks.
     pub blocks: Box<[UllbcBlockView]>,
+    /// Adapted `rustc` borrow-checker metadata for this CFG snapshot, if present.
+    pub borrowck: Option<CfgBorrowckView>,
 }
 
 /// Captured host expression bound into a `SpecClosure`.
@@ -302,6 +410,219 @@ pub struct UllbcStage {
     pub final_pretty_text: Box<str>,
 }
 
+/// Node in a rendered Place Capability Graph (`ullbc_pcg::Graph`).
+#[derive(Debug, Clone, Serialize)]
+pub struct PcgNodeView {
+    /// Stable node identifier within the graph snapshot.
+    pub id: Box<str>,
+    /// Node category (`place`, `deref_place`, `lifetime_proj`, `caller_proj`, `prev_ref`).
+    pub kind: &'static str,
+    /// Display label (`p: E`, `p.x: ∅`, `(*r): E`, `r|'0`).
+    pub label: Box<str>,
+    /// Access capability symbol (`E`, `e`, `R`, `W`, or `None` for blocked `∅` / projection).
+    pub capability: Option<&'static str>,
+    /// Whether this place node is currently unpacked into child field places.
+    pub expanded: bool,
+    /// Detailed explanation shown on hover.
+    pub detail: Box<str>,
+}
+
+/// Directed edge (or binary arm of a hyperedge) in a rendered Place Capability Graph.
+#[derive(Debug, Clone, Serialize)]
+pub struct PcgEdgeView {
+    /// Source `PcgNodeView::id`.
+    pub from: Box<str>,
+    /// Target `PcgNodeView::id`.
+    pub to: Box<str>,
+    /// Edge category (`field`, `borrow_mut`, `borrow_shared`, `deref`, `borrow_flow`, `call_abstraction`, `alias`).
+    pub kind: &'static str,
+    /// Edge label (`field`, `bw0: mut '?2`, `Move`, `Copy`, `call fn#1`).
+    pub label: Box<str>,
+    /// Optional join path condition (`bb1→bb3`) when this edge only holds along a subset of incoming paths.
+    pub path_condition: Option<Box<str>>,
+    /// Detailed explanation shown on hover.
+    pub detail: Box<str>,
+}
+
+/// Complete typed Place Capability Graph snapshot at a single phase or action boundary.
+#[derive(Debug, Clone, Serialize)]
+pub struct PcgGraphView {
+    /// Graph nodes (owned places, deref places, lifetime projections).
+    pub nodes: Box<[PcgNodeView]>,
+    /// Directed capability, borrow, expansion, and flow edges.
+    pub edges: Box<[PcgEdgeView]>,
+}
+
+/// Single ordered PCG action step and its resulting post-action graph.
+#[derive(Debug, Clone, Serialize)]
+pub struct PcgActionStepView {
+    /// Action category (`expand`, `collapse`, `require`, `set_capability`, `allocate`, `deallocate`, `add_edge`, `remove_edge`, `label_projection`).
+    pub kind: &'static str,
+    /// Formatted action description (`Expand p (p.x, p.y)`, `Remove Borrow &mut: {p.x} → r|'0`, ...).
+    pub label: Box<str>,
+    /// Optional CFG path condition (`bb1→bb3`) gating this action.
+    pub path_condition: Option<Box<str>>,
+    /// Optional linked semantic anchor (`A`, `B`, ...) if this action produces a key annotation.
+    pub anchor_id: Option<u32>,
+    /// Resulting PCG snapshot immediately after applying this action.
+    pub after: PcgGraphView,
+}
+
+/// Single evaluation phase (`PreOperands`, `PostOperands`, `PreMain`, `PostMain`) at a ULLBC point (Slide P7).
+#[derive(Debug, Clone, Serialize)]
+pub struct PcgPhaseView {
+    /// Phase key (`pre_operands`, `post_operands`, `pre_main`, `post_main`).
+    pub phase: &'static str,
+    /// PCG state entering this phase.
+    pub before: PcgGraphView,
+    /// `rustc` NLL borrow-checker queries (`LoanInScope`, `Outlives`) consulted during this phase.
+    pub queries: Box<[Box<str>]>,
+    /// Ordered PCG update actions executed within this phase.
+    pub actions: Box<[PcgActionStepView]>,
+    /// PCG state exiting this phase.
+    pub after: PcgGraphView,
+}
+
+/// Complete 4-phase PCG trace for one ULLBC program point `bb[statement_index]`.
+#[derive(Debug, Clone, Serialize)]
+pub struct PcgPointView {
+    /// Basic block index (`bb0`, `bb1`, ...).
+    pub block: u32,
+    /// Statement index within `block` (equals `statements.len()` for the terminator).
+    pub statement_index: u32,
+    /// `true` if this point is the block's terminator.
+    pub is_terminator: bool,
+    /// Pretty-printed ULLBC statement or terminator text.
+    pub stmt_text: Box<str>,
+    /// Originating Rust source span.
+    pub span: Option<TraceSpan>,
+    /// Active `rustc` loan IDs (`bw0`, ...) before the operation.
+    pub loans_before: Box<[u32]>,
+    /// Active `rustc` loan IDs (`bw0`, ...) after the operation.
+    pub loans_after: Box<[u32]>,
+    /// Reference locals still live after this point (computed by backward liveness, Slide P7).
+    pub live_refs_after: Box<[Box<str>]>,
+    /// PCG state before `PreOperands`.
+    pub initial_graph: PcgGraphView,
+    /// Four sequential evaluation phases (`pre_operands`, `post_operands`, `pre_main`, `post_main`).
+    pub phases: Box<[PcgPhaseView]>,
+}
+
+/// Repacking and capability adjustment actions attached to an incoming CFG join edge `from_block → block` (Slide P6 & P7).
+#[derive(Debug, Clone, Serialize)]
+pub struct PcgIncomingView {
+    /// Predecessor basic block (`None` denotes function entry into `bb0`).
+    pub from_block: Option<u32>,
+    /// Ordered join-adaptation actions executed along this incoming edge before entering the block.
+    pub actions: Box<[PcgActionStepView]>,
+}
+
+/// Block-level PCG entry/exit fixpoint state and incoming join-edge adaptations.
+#[derive(Debug, Clone, Serialize)]
+pub struct PcgBlockView {
+    /// Basic block index.
+    pub block: u32,
+    /// Normal control-flow successor blocks.
+    pub successors: Box<[u32]>,
+    /// Incoming edge adaptation records (`from_block → block`).
+    pub incoming: Box<[PcgIncomingView]>,
+    /// Joined entry PCG at the start of `block`.
+    pub entry: PcgGraphView,
+    /// Exit PCG after `block`'s terminator.
+    pub exit: PcgGraphView,
+}
+
+/// Semantic PCG annotation (`A`, `B`, ...) tracked from pre-structure ULLBC into reconstructed LLBC (Slide P4 & P6).
+#[derive(Debug, Clone, Serialize)]
+pub struct PcgAnchorView {
+    /// 0-based anchor identifier within the function.
+    pub anchor_id: u32,
+    /// Short alphabetic marker (`A`, `B`, ...).
+    pub code: Box<str>,
+    /// Semantic action category (`expand`, `collapse`, `borrow`, `resolve`).
+    pub kind: &'static str,
+    /// Human-readable annotation formula/action (`Expand p → {p.x, p.y}`, `Resolve r|'0 → restore p.x`).
+    pub summary: Box<str>,
+    /// ULLBC location where PCG synthesized this annotation (`bb1[0] PreOperands` or `bb2 → bb3`).
+    pub ullbc_origin: Box<str>,
+    /// Basic block in ULLBC (`from_block` for incoming-edge anchors).
+    pub ullbc_block: u32,
+    /// Optional statement index in `ullbc_block` (`None` for incoming-edge anchors).
+    pub ullbc_stmt: Option<u32>,
+    /// Optional target block if this anchor lives on a CFG edge `ullbc_block → edge_to_block`.
+    pub edge_to_block: Option<u32>,
+    /// Optional phase key (`pre_operands`, `post_main`, ...; `None` for incoming-edge anchors).
+    pub phase: Option<&'static str>,
+    /// Optional path condition (`bb1→bb3`).
+    pub path_condition: Option<Box<str>>,
+    /// Reconstructed structured LLBC placement descriptions (can have >1 when return tails duplicate, Slide P27).
+    pub llbc_placements: Box<[Box<str>]>,
+    /// Originating Rust source span, if associated with a statement.
+    pub span: Option<TraceSpan>,
+}
+
+/// Complete `ULLBC-PCG` analysis and LLBC placement projection for a single host function.
+#[derive(Debug, Clone, Serialize)]
+pub struct PcgFunctionView {
+    /// Per-point 4-phase traces across all reachable ULLBC operations.
+    pub points: Box<[PcgPointView]>,
+    /// Block entry/exit graphs and incoming CFG join-edge actions.
+    pub blocks: Box<[PcgBlockView]>,
+    /// Key semantic annotations (`A`, `B`, ...) mapped from ULLBC points/edges into structured LLBC.
+    pub anchors: Box<[PcgAnchorView]>,
+    /// Normalized ULLBC CFG annotated with `pcg_anchors` on statements, terminators, and CFG edges.
+    pub annotated_ullbc: UllbcCfg,
+    /// Reconstructed structured LLBC body with `LlbcStmtNode::PcgAnchor` placed at exact structural sites.
+    pub anchored_llbc: Box<[LlbcStmtNode]>,
+}
+
+/// Discriminated `ULLBC-PCG` outcome for one host function in the crate.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum PcgFunctionOutcome {
+    /// Function lies within `ULLBC-PCG`'s supported subset and reached a fixpoint.
+    Analyzed {
+        /// Charon `FunDeclId` index.
+        fun_id: u32,
+        /// Full item path.
+        name: Box<str>,
+        /// Short display name.
+        short_name: Box<str>,
+        /// Formatted signature.
+        signature: Box<str>,
+        /// Function declaration span.
+        span: Option<TraceSpan>,
+        /// Number of `rustc` loans tracked in this function.
+        loan_count: u32,
+        /// Complete 4-phase PCG trace and ULLBC-to-LLBC anchor placements.
+        data: PcgFunctionView,
+    },
+    /// Function uses constructs outside `ULLBC-PCG`'s current supported fragment; explicitly reported.
+    Unsupported {
+        /// Charon `FunDeclId` index.
+        fun_id: u32,
+        /// Full item path.
+        name: Box<str>,
+        /// Short display name.
+        short_name: Box<str>,
+        /// Formatted signature.
+        signature: Box<str>,
+        /// Function declaration span.
+        span: Option<TraceSpan>,
+        /// Explicit diagnostic from `borrowck` adaptation or `ullbc-pcg` input validation.
+        reason: Box<str>,
+    },
+}
+
+/// Stage 4 artifact: pre-structure `ULLBC-PCG` solver results and Slide P6 LLBC placement mapping.
+#[derive(Debug, Clone, Serialize)]
+pub struct PcgStage {
+    /// Crate name.
+    pub crate_name: Box<str>,
+    /// Per-function PCG analysis outcomes for all local host functions.
+    pub functions: Box<[PcgFunctionOutcome]>,
+}
+
 /// Structured recursive LLBC statement node after `ullbc_to_llbc` control-flow reconstruction.
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -324,6 +645,21 @@ pub enum LlbcStmtNode {
         /// Referenced `SpecClosureId`.
         spec_closure_id: u32,
         /// Source span.
+        span: Option<TraceSpan>,
+    },
+    /// Semantic PCG annotation (`Expand`, `Collapse`, `Borrow`, `Resolve`) preserved across `ullbc_to_llbc` (Slide P6).
+    PcgAnchor {
+        /// 0-based anchor ID linking back to [`PcgAnchorView`].
+        anchor_id: u32,
+        /// Short alphabetic marker (`A`, `B`, ...).
+        code: Box<str>,
+        /// Semantic action category (`expand`, `collapse`, `borrow`, `resolve`).
+        op: &'static str,
+        /// Concise action summary.
+        summary: Box<str>,
+        /// Originating ULLBC program point or CFG edge (`bb1[0] PreOperands`, `bb2 → bb3`).
+        ullbc_origin: Box<str>,
+        /// Optional Rust source span.
         span: Option<TraceSpan>,
     },
     /// Reconstructed `if cond { then } else { else }` statement.
@@ -413,6 +749,8 @@ pub struct LlbcFunctionView {
     pub locals: Box<[IrLocal]>,
     /// Structured function body statements.
     pub body: Box<[LlbcStmtNode]>,
+    /// Structured function body statements interleaved with reconstructed PCG annotations (`A`, `B`, ...), if analyzed.
+    pub anchored_body: Option<Box<[LlbcStmtNode]>>,
     /// Attached preconditions, postconditions, and transitively referenced inline/quantifier specs.
     pub specs: Box<[LlbcSpecView]>,
 }
@@ -614,14 +952,16 @@ pub struct PipelineRun {
     pub total_duration_ms: u64,
     /// Stage 1: Surface Rust & macro expansion.
     pub source: StageOutcome<SourceStage>,
-    /// Stage 2: `mir_promoted` spec extraction, erasure & legality.
+    /// Stage 2: `mir_promoted` spec extraction, erasure & `mir_borrowck` split/reunite.
     pub mir: StageOutcome<MirStage>,
-    /// Stage 3: Initial & final ULLBC CFGs.
+    /// Stage 3: Initial & normalized ULLBC CFGs with `rustc` borrow-set migration (Slide P5).
     pub ullbc: StageOutcome<UllbcStage>,
-    /// Stage 4: Structured LLBC AST.
+    /// Stage 4: Pre-structure `ULLBC-PCG` 4-phase capability analysis & LLBC anchor placement (Slides P4/P6/P7).
+    pub pcg: StageOutcome<PcgStage>,
+    /// Stage 5: Structured LLBC AST.
     pub llbc: StageOutcome<LlbcStage>,
-    /// Stage 5: WhyML parse tree & `.mlw` code.
+    /// Stage 6: WhyML parse tree & `.mlw` code.
     pub whyml: StageOutcome<WhymlStage>,
-    /// Stage 6: Why3 split VCs & SMT solver proof trees.
+    /// Stage 7: Why3 split VCs & SMT solver proof trees.
     pub verify: StageOutcome<VerifyStage>,
 }

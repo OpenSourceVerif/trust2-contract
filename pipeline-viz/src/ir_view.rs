@@ -1,22 +1,23 @@
 //! Projection of Charon ULLBC and LLBC [`TranslatedCrate`] ASTs into navigable stage views.
 
 use crate::model::{
-    CfgEdge, IrLocal, LlbcFunctionView, LlbcSpecView, LlbcStage, LlbcStmtNode, LlbcSwitchArm,
-    LlbcTypeView, SpecCaptureView, UllbcBlockView, UllbcCfg, UllbcFunctionView,
+    BorrowPointView, CfgBorrowckView, CfgEdge, IrLocal, LlbcFunctionView, LlbcSpecView, LlbcStage,
+    LlbcStmtNode, LlbcSwitchArm, LlbcTypeView, LoanView, OutlivesEdgeView, PcgAnchorView,
+    RefRegionView, SpecCaptureView, UllbcBlockView, UllbcCfg, UllbcFunctionView,
     UllbcSpecClosureView, UllbcStage, UllbcStmtView, UllbcTermView,
 };
 use charon_lib::trace::{TraceLoc, TraceSpan};
 use charon_lib::{
     ast::{
-        Body, ContractAssertKind, FileName, FunDecl, Locals, QuantKind, Span, SpecClosure,
-        SpecClosureId, TranslatedCrate,
+        Body, BodyBorrowckInfo, BorrowckData, ContractAssertKind, FileId, FileName, FunDecl,
+        FunDeclId, Locals, QuantKind, Rvalue, Span, SpecClosure, SpecClosureId, TranslatedCrate,
     },
     formatter::{AstFormatter, FmtCtx, IntoFormatter},
     llbc_ast,
     pretty::FmtWithCtx,
     ullbc_ast,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Converts a Charon [`Span`] into a normalized [`TraceSpan`].
 pub fn charon_span_to_trace(krate: &TranslatedCrate, span: Span) -> Option<TraceSpan> {
@@ -44,7 +45,7 @@ pub fn charon_span_to_trace(krate: &TranslatedCrate, span: Span) -> Option<Trace
 }
 
 /// Formats a function signature using `fmt`.
-fn format_fun_sig(krate: &TranslatedCrate, fmt: &FmtCtx<'_>, decl: &FunDecl) -> Box<str> {
+pub(crate) fn format_fun_sig(krate: &TranslatedCrate, fmt: &FmtCtx<'_>, decl: &FunDecl) -> Box<str> {
     let short = krate.item_short_name(decl.def_id).to_string_with_ctx(fmt);
     let params = match &decl.body {
         Body::Unstructured(b) => format_sig_inputs(fmt, &b.locals, &decl.signature.inputs),
@@ -101,15 +102,160 @@ fn build_locals_view(krate: &TranslatedCrate, fmt: &FmtCtx<'_>, locals: &Locals)
         .into_boxed_slice()
 }
 
-fn build_ullbc_cfg(krate: &TranslatedCrate, body: &ullbc_ast::ExprBody) -> UllbcCfg {
+fn lookup_borrowck_info(
+    bundle: Option<&BorrowckData>,
+    fun_id: Option<FunDeclId>,
+) -> Option<(&str, &BodyBorrowckInfo)> {
+    let bundle = bundle?;
+    let id = fun_id?;
+    let info = bundle.bodies.iter().find(|b| b.function_id == id)?;
+    Some((bundle.stage.as_str(), info))
+}
+
+fn build_borrow_point(
+    info: Option<&BodyBorrowckInfo>,
+    block_idx: usize,
+    stmt_idx: usize,
+) -> Option<BorrowPointView> {
+    let info = info?;
+    if info.unsupported.is_some() {
+        return None;
+    }
+    let point = info.points.iter().find(|p| {
+        p.location.block.index() == block_idx && p.location.statement_index == stmt_idx
+    })?;
+    let reserved_loan = info
+        .loans
+        .iter()
+        .find(|l| l.reserve.block.index() == block_idx && l.reserve.statement_index == stmt_idx)
+        .map(|l| l.id as u32);
+    Some(BorrowPointView {
+        synthetic: point.synthetic,
+        loans_before: point
+            .before
+            .iter()
+            .map(|&id| id as u32)
+            .collect::<Vec<_>>()
+            .into_boxed_slice(),
+        loans_after: point
+            .after
+            .iter()
+            .map(|&id| id as u32)
+            .collect::<Vec<_>>()
+            .into_boxed_slice(),
+        reserved_loan,
+    })
+}
+
+fn build_cfg_borrowck_view(
+    stage: &str,
+    info: &BodyBorrowckInfo,
+    body: &ullbc_ast::ExprBody,
+    fmt: &FmtCtx<'_>,
+) -> CfgBorrowckView {
+    if let Some(reason) = &info.unsupported {
+        return CfgBorrowckView::Unsupported {
+            stage: stage.into(),
+            reason: reason.as_str().into(),
+        };
+    }
+    let loans = info
+        .loans
+        .iter()
+        .map(|loan| {
+            let (assigned_place, borrowed_place) = body
+                .body
+                .get(loan.reserve.block)
+                .and_then(|bb| bb.statements.get(loan.reserve.statement_index))
+                .and_then(|st| match &st.kind {
+                    ullbc_ast::StatementKind::Assign(dst, Rvalue::Ref { place, .. }) => Some((
+                        dst.to_string_with_ctx(fmt).into_boxed_str(),
+                        place.to_string_with_ctx(fmt).into_boxed_str(),
+                    )),
+                    _ => None,
+                })
+                .unwrap_or_else(|| {
+                    let b_name = body
+                        .locals
+                        .locals
+                        .get(loan.borrowed)
+                        .and_then(|l| l.name.as_deref())
+                        .map_or_else(|| format!("_{}", loan.borrowed.index()), str::to_owned);
+                    let a_name = body
+                        .locals
+                        .locals
+                        .get(loan.assigned)
+                        .and_then(|l| l.name.as_deref())
+                        .map_or_else(|| format!("_{}", loan.assigned.index()), str::to_owned);
+                    (a_name.into_boxed_str(), b_name.into_boxed_str())
+                });
+            LoanView {
+                id: loan.id as u32,
+                block: loan.reserve.block.index() as u32,
+                statement_index: loan.reserve.statement_index as u32,
+                borrowed_local: loan.borrowed.index() as u32,
+                assigned_local: loan.assigned.index() as u32,
+                borrowed_place,
+                assigned_place,
+                is_mutable: loan.is_mutable,
+                region: loan.region as u32,
+            }
+        })
+        .collect::<Vec<_>>()
+        .into_boxed_slice();
+
+    let ref_regions = info
+        .reference_regions
+        .iter()
+        .map(|rr| RefRegionView {
+            local: rr.local.index() as u32,
+            local_name: body
+                .locals
+                .locals
+                .get(rr.local)
+                .and_then(|l| l.name.as_deref())
+                .map(Into::into),
+            region: rr.region as u32,
+        })
+        .collect::<Vec<_>>()
+        .into_boxed_slice();
+
+    let outlives = info
+        .outlives
+        .iter()
+        .map(|ol| OutlivesEdgeView {
+            longer: ol.longer as u32,
+            shorter: ol.shorter as u32,
+        })
+        .collect::<Vec<_>>()
+        .into_boxed_slice();
+
+    CfgBorrowckView::Adapted {
+        stage: stage.into(),
+        loans,
+        ref_regions,
+        outlives,
+    }
+}
+
+/// Projects a ULLBC [`ullbc_ast::ExprBody`] into a navigable [`UllbcCfg`], attaching adapted
+/// `rustc` borrow-checker points when `fun_id` has matching [`BodyBorrowckInfo`] on `krate`.
+pub(crate) fn build_ullbc_cfg(
+    krate: &TranslatedCrate,
+    body: &ullbc_ast::ExprBody,
+    fun_id: Option<FunDeclId>,
+) -> UllbcCfg {
     let base_fmt = krate.into_fmt();
     let fmt = base_fmt.set_locals(&body.locals);
     let locals = build_locals_view(krate, &fmt, &body.locals);
+    let bck_pair = lookup_borrowck_info(krate.borrowck.as_ref(), fun_id);
+    let bck_info = bck_pair.map(|(_, info)| info);
 
     let blocks = body
         .body
         .iter_enumerated()
         .map(|(block_id, block)| {
+            let b_idx = block_id.index();
             let statements = block
                 .statements
                 .iter()
@@ -130,6 +276,8 @@ fn build_ullbc_cfg(krate: &TranslatedCrate, body: &ullbc_ast::ExprBody) -> Ullbc
                         kind,
                         text: stmt.to_string_with_ctx(&fmt).into_boxed_str(),
                         span: charon_span_to_trace(krate, stmt.span),
+                        borrow_point: build_borrow_point(bck_info, b_idx, idx),
+                        pcg_anchors: Box::default(),
                     }
                 })
                 .collect::<Vec<_>>()
@@ -138,7 +286,7 @@ fn build_ullbc_cfg(krate: &TranslatedCrate, body: &ullbc_ast::ExprBody) -> Ullbc
             let term = &block.terminator;
             let (kind, spec_closure_id, edges) = classify_ullbc_term(&fmt, &term.kind);
             UllbcBlockView {
-                id: block_id.index() as u32,
+                id: b_idx as u32,
                 statements,
                 terminator: UllbcTermView {
                     kind,
@@ -146,13 +294,21 @@ fn build_ullbc_cfg(krate: &TranslatedCrate, body: &ullbc_ast::ExprBody) -> Ullbc
                     spec_closure_id,
                     edges,
                     span: charon_span_to_trace(krate, term.span),
+                    borrow_point: build_borrow_point(bck_info, b_idx, block.statements.len()),
+                    pcg_anchors: Box::default(),
                 },
             }
         })
         .collect::<Vec<_>>()
         .into_boxed_slice();
 
-    UllbcCfg { locals, blocks }
+    let borrowck = bck_pair.map(|(stage, info)| build_cfg_borrowck_view(stage, info, body, &fmt));
+
+    UllbcCfg {
+        locals,
+        blocks,
+        borrowck,
+    }
 }
 
 fn classify_ullbc_term(
@@ -160,48 +316,44 @@ fn classify_ullbc_term(
     kind: &ullbc_ast::TerminatorKind,
 ) -> (&'static str, Option<u32>, Box<[CfgEdge]>) {
     use ullbc_ast::{SwitchTargets, TerminatorKind};
+    let edge = |to_block: u32, label: Box<str>, kind: &'static str| CfgEdge {
+        to_block,
+        label,
+        kind,
+        pcg_anchors: Box::default(),
+    };
 
     match kind {
         TerminatorKind::Goto { target } => (
             "goto",
             None,
-            Box::new([CfgEdge {
-                to_block: target.index() as u32,
-                label: "goto".into(),
-                kind: "normal",
-            }]),
+            Box::new([edge(target.index() as u32, "goto".into(), "normal")]),
         ),
         TerminatorKind::Switch { targets, .. } => match targets {
             SwitchTargets::If(then_bb, else_bb) => (
                 "switch_if",
                 None,
                 Box::new([
-                    CfgEdge {
-                        to_block: then_bb.index() as u32,
-                        label: "true".into(),
-                        kind: "branch",
-                    },
-                    CfgEdge {
-                        to_block: else_bb.index() as u32,
-                        label: "false".into(),
-                        kind: "branch",
-                    },
+                    edge(then_bb.index() as u32, "true".into(), "branch"),
+                    edge(else_bb.index() as u32, "false".into(), "branch"),
                 ]),
             ),
             SwitchTargets::SwitchInt(_, arms, otherwise) => {
                 let mut edges: Vec<CfgEdge> = arms
                     .iter()
-                    .map(|(lit, bb)| CfgEdge {
-                        to_block: bb.index() as u32,
-                        label: lit.to_string().into_boxed_str(),
-                        kind: "branch",
+                    .map(|(lit, bb)| {
+                        edge(
+                            bb.index() as u32,
+                            lit.to_string().into_boxed_str(),
+                            "branch",
+                        )
                     })
                     .collect();
-                edges.push(CfgEdge {
-                    to_block: otherwise.index() as u32,
-                    label: "otherwise".into(),
-                    kind: "branch",
-                });
+                edges.push(edge(
+                    otherwise.index() as u32,
+                    "otherwise".into(),
+                    "branch",
+                ));
                 ("switch_int", None, edges.into_boxed_slice())
             }
         },
@@ -211,16 +363,8 @@ fn classify_ullbc_term(
             "call",
             None,
             Box::new([
-                CfgEdge {
-                    to_block: target.index() as u32,
-                    label: "return".into(),
-                    kind: "normal",
-                },
-                CfgEdge {
-                    to_block: on_unwind.index() as u32,
-                    label: "unwind".into(),
-                    kind: "unwind",
-                },
+                edge(target.index() as u32, "return".into(), "normal"),
+                edge(on_unwind.index() as u32, "unwind".into(), "unwind"),
             ]),
         ),
         TerminatorKind::Drop {
@@ -229,16 +373,8 @@ fn classify_ullbc_term(
             "drop",
             None,
             Box::new([
-                CfgEdge {
-                    to_block: target.index() as u32,
-                    label: "next".into(),
-                    kind: "normal",
-                },
-                CfgEdge {
-                    to_block: on_unwind.index() as u32,
-                    label: "unwind".into(),
-                    kind: "unwind",
-                },
+                edge(target.index() as u32, "next".into(), "normal"),
+                edge(on_unwind.index() as u32, "unwind".into(), "unwind"),
             ]),
         ),
         TerminatorKind::Assert {
@@ -247,16 +383,8 @@ fn classify_ullbc_term(
             "assert",
             None,
             Box::new([
-                CfgEdge {
-                    to_block: target.index() as u32,
-                    label: "ok".into(),
-                    kind: "normal",
-                },
-                CfgEdge {
-                    to_block: on_unwind.index() as u32,
-                    label: "fail".into(),
-                    kind: "unwind",
-                },
+                edge(target.index() as u32, "ok".into(), "normal"),
+                edge(on_unwind.index() as u32, "fail".into(), "unwind"),
             ]),
         ),
         TerminatorKind::InlineAsm {
@@ -264,17 +392,9 @@ fn classify_ullbc_term(
         } => {
             let mut edges: Vec<CfgEdge> = targets
                 .iter()
-                .map(|bb| CfgEdge {
-                    to_block: bb.index() as u32,
-                    label: "asm".into(),
-                    kind: "normal",
-                })
+                .map(|bb| edge(bb.index() as u32, "asm".into(), "normal"))
                 .collect();
-            edges.push(CfgEdge {
-                to_block: on_unwind.index() as u32,
-                label: "unwind".into(),
-                kind: "unwind",
-            });
+            edges.push(edge(on_unwind.index() as u32, "unwind".into(), "unwind"));
             ("inline_asm", None, edges.into_boxed_slice())
         }
         TerminatorKind::Abort(..) => ("abort", None, Box::new([])),
@@ -290,11 +410,7 @@ fn classify_ullbc_term(
                 ContractAssertKind::Assume => "contract_assume",
             },
             Some(spec_closure_id.index() as u32),
-            Box::new([CfgEdge {
-                to_block: target.index() as u32,
-                label: "next".into(),
-                kind: "normal",
-            }]),
+            Box::new([edge(target.index() as u32, "next".into(), "normal")]),
         ),
         TerminatorKind::Quant {
             kind,
@@ -307,11 +423,7 @@ fn classify_ullbc_term(
                 QuantKind::Exists => "exists",
             },
             Some(spec_closure_id.index() as u32),
-            Box::new([CfgEdge {
-                to_block: target.index() as u32,
-                label: "next".into(),
-                kind: "normal",
-            }]),
+            Box::new([edge(target.index() as u32, "next".into(), "normal")]),
         ),
     }
 }
@@ -381,7 +493,7 @@ fn collect_ullbc_nested_specs(
                 role,
                 span: charon_span_to_trace(krate, sc_body.span),
                 captures,
-                cfg: Some(build_ullbc_cfg(krate, sc_body)),
+                cfg: Some(build_ullbc_cfg(krate, sc_body, None)),
             });
             collect_ullbc_nested_specs(krate, &sc_body.locals, sc_body, out);
         }
@@ -389,7 +501,11 @@ fn collect_ullbc_nested_specs(
 }
 
 /// Builds the [`UllbcStage`] comparing initial ULLBC and final ULLBC snapshots.
-pub fn build_ullbc_stage(initial: &TranslatedCrate, final_ullbc: &TranslatedCrate) -> UllbcStage {
+pub fn build_ullbc_stage(
+    initial: &TranslatedCrate,
+    final_ullbc: &TranslatedCrate,
+    annotated_cfgs: &HashMap<u32, UllbcCfg>,
+) -> UllbcStage {
     let init_fmt = initial.into_fmt();
     let final_fmt = final_ullbc.into_fmt();
 
@@ -429,11 +545,13 @@ pub fn build_ullbc_stage(initial: &TranslatedCrate, final_ullbc: &TranslatedCrat
         let span = charon_span_to_trace(krate_ref, primary_decl.item_meta.span);
 
         let initial_cfg = init_decl
-            .and_then(|d| d.body.as_unstructured())
-            .map(|b| build_ullbc_cfg(initial, b));
-        let final_cfg = fin_decl
-            .and_then(|d| d.body.as_unstructured())
-            .map(|b| build_ullbc_cfg(final_ullbc, b));
+            .and_then(|d| d.body.as_unstructured().map(|b| (d.def_id, b)))
+            .map(|(id, b)| build_ullbc_cfg(initial, b, Some(id)));
+        let final_cfg = annotated_cfgs.get(&fun_id).cloned().or_else(|| {
+            fin_decl
+                .and_then(|d| d.body.as_unstructured().map(|b| (d.def_id, b)))
+                .map(|(id, b)| build_ullbc_cfg(final_ullbc, b, Some(id)))
+        });
 
         let mut specs = Vec::new();
         if let Some(fdecl) = fin_decl
@@ -447,7 +565,7 @@ pub fn build_ullbc_stage(initial: &TranslatedCrate, final_ullbc: &TranslatedCrat
                         role: "precondition",
                         span: charon_span_to_trace(final_ullbc, sb.span),
                         captures: build_captures_view(&host_fmt, &sb.locals, pre),
-                        cfg: Some(build_ullbc_cfg(final_ullbc, sb)),
+                        cfg: Some(build_ullbc_cfg(final_ullbc, sb, None)),
                     });
                     collect_ullbc_nested_specs(final_ullbc, &sb.locals, sb, &mut specs);
                 }
@@ -459,7 +577,7 @@ pub fn build_ullbc_stage(initial: &TranslatedCrate, final_ullbc: &TranslatedCrat
                         role: "postcondition",
                         span: charon_span_to_trace(final_ullbc, sb.span),
                         captures: build_captures_view(&host_fmt, &sb.locals, post),
-                        cfg: Some(build_ullbc_cfg(final_ullbc, sb)),
+                        cfg: Some(build_ullbc_cfg(final_ullbc, sb, None)),
                     });
                     collect_ullbc_nested_specs(final_ullbc, &sb.locals, sb, &mut specs);
                 }
@@ -492,27 +610,60 @@ fn build_llbc_stmts(
     fmt: &FmtCtx<'_>,
     block: &llbc_ast::Block,
 ) -> Box<[LlbcStmtNode]> {
-    block
-        .statements
-        .iter()
-        .map(|stmt| build_llbc_stmt(krate, fmt, stmt))
-        .collect::<Vec<_>>()
-        .into_boxed_slice()
+    build_llbc_stmts_with_anchors(krate, fmt, block, None)
+}
+
+/// Projects a structured [`llbc_ast::Block`] into [`LlbcStmtNode`]s, converting synthetic
+/// anchor `Nop` statements (`span.data.file_id == anchor_file`) into [`LlbcStmtNode::PcgAnchor`]
+/// and eliding non-anchor `Nop`s when `anchor_ctx` is provided.
+pub(crate) fn build_llbc_stmts_with_anchors(
+    krate: &TranslatedCrate,
+    fmt: &FmtCtx<'_>,
+    block: &llbc_ast::Block,
+    anchor_ctx: Option<(FileId, &[PcgAnchorView])>,
+) -> Box<[LlbcStmtNode]> {
+    let mut out = Vec::with_capacity(block.statements.len());
+    for stmt in &block.statements {
+        if let Some((anchor_file, anchors)) = anchor_ctx
+            && matches!(stmt.kind, llbc_ast::StatementKind::Nop)
+        {
+            if stmt.span.data.file_id == anchor_file && stmt.span.data.beg.line > 0 {
+                let idx = stmt.span.data.beg.line - 1;
+                if let Some(anc) = anchors.get(idx) {
+                    out.push(LlbcStmtNode::PcgAnchor {
+                        anchor_id: anc.anchor_id,
+                        code: anc.code.clone(),
+                        op: anc.kind,
+                        summary: anc.summary.clone(),
+                        ullbc_origin: anc.ullbc_origin.clone(),
+                        span: anc.span.clone(),
+                    });
+                }
+            }
+            continue;
+        }
+        out.push(build_llbc_stmt(krate, fmt, stmt, anchor_ctx));
+    }
+    out.into_boxed_slice()
 }
 
 fn build_llbc_stmt(
     krate: &TranslatedCrate,
     fmt: &FmtCtx<'_>,
     stmt: &llbc_ast::Statement,
+    anchor_ctx: Option<(FileId, &[PcgAnchorView])>,
 ) -> LlbcStmtNode {
     use llbc_ast::{StatementKind, Switch};
 
-    let span = charon_span_to_trace(krate, stmt.span);
+    let span = match anchor_ctx {
+        Some((anchor_file, _)) if stmt.span.data.file_id == anchor_file => None,
+        _ => charon_span_to_trace(krate, stmt.span),
+    };
     match &stmt.kind {
         StatementKind::Switch(Switch::If(cond, then_b, else_b)) => LlbcStmtNode::If {
             cond: cond.to_string_with_ctx(fmt).into_boxed_str(),
-            then_body: build_llbc_stmts(krate, fmt, then_b),
-            else_body: build_llbc_stmts(krate, fmt, else_b),
+            then_body: build_llbc_stmts_with_anchors(krate, fmt, then_b, anchor_ctx),
+            else_body: build_llbc_stmts_with_anchors(krate, fmt, else_b, anchor_ctx),
             span,
         },
         StatementKind::Switch(Switch::SwitchInt(scrut, _, arms, otherwise)) => {
@@ -525,12 +676,12 @@ fn build_llbc_stmt(
                         .collect::<Vec<_>>()
                         .join(" | ")
                         .into_boxed_str(),
-                    body: build_llbc_stmts(krate, fmt, b),
+                    body: build_llbc_stmts_with_anchors(krate, fmt, b, anchor_ctx),
                 })
                 .collect();
             arm_views.push(LlbcSwitchArm {
                 label: "_".into(),
-                body: build_llbc_stmts(krate, fmt, otherwise),
+                body: build_llbc_stmts_with_anchors(krate, fmt, otherwise, anchor_ctx),
             });
             LlbcStmtNode::Switch {
                 scrutinee: scrut.to_string_with_ctx(fmt).into_boxed_str(),
@@ -548,13 +699,13 @@ fn build_llbc_stmt(
                         .collect::<Vec<_>>()
                         .join(" | ")
                         .into_boxed_str(),
-                    body: build_llbc_stmts(krate, fmt, b),
+                    body: build_llbc_stmts_with_anchors(krate, fmt, b, anchor_ctx),
                 })
                 .collect();
             if let Some(other_b) = otherwise {
                 arm_views.push(LlbcSwitchArm {
                     label: "_".into(),
-                    body: build_llbc_stmts(krate, fmt, other_b),
+                    body: build_llbc_stmts_with_anchors(krate, fmt, other_b, anchor_ctx),
                 });
             }
             LlbcStmtNode::Switch {
@@ -564,7 +715,7 @@ fn build_llbc_stmt(
             }
         }
         StatementKind::Loop(body) => LlbcStmtNode::Loop {
-            body: build_llbc_stmts(krate, fmt, body),
+            body: build_llbc_stmts_with_anchors(krate, fmt, body, anchor_ctx),
             span,
         },
         StatementKind::ContractAssert {
@@ -718,7 +869,10 @@ fn push_llbc_spec_closure(
 }
 
 /// Builds the structured [`LlbcStage`] from Charon's final `TranslatedCrate`.
-pub fn build_llbc_stage(krate: &TranslatedCrate) -> LlbcStage {
+pub fn build_llbc_stage(
+    krate: &TranslatedCrate,
+    anchored_bodies: &HashMap<u32, Box<[LlbcStmtNode]>>,
+) -> LlbcStage {
     let fmt = krate.into_fmt();
 
     let types = krate
@@ -813,14 +967,16 @@ pub fn build_llbc_stage(krate: &TranslatedCrate) -> LlbcStage {
                 None => (Box::default(), Box::default(), Box::default()),
             };
 
+            let fid = fun_id.index() as u32;
             LlbcFunctionView {
-                fun_id: fun_id.index() as u32,
+                fun_id: fid,
                 name,
                 short_name,
                 signature,
                 span,
                 locals,
                 body,
+                anchored_body: anchored_bodies.get(&fid).cloned(),
                 specs,
             }
         })

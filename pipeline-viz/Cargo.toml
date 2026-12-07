@@ -7,6 +7,7 @@ edition = "2024"
 cargo-verify = { path = "../cargo-verify" }
 charon = { path = "../charon/charon" }
 proc-macro-crate = { path = "../proc-macro-crate" }
+ullbc-pcg = { path = "../ullbc-pcg" }
 utils = { path = "../utils" }
 
 anyhow = "1.0.81"

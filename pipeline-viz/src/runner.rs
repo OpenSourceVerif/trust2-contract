@@ -6,6 +6,7 @@ use crate::{
         CompileTarget, CompilerDiag, DiagLevel, LinkedMirHost, MirStage, PipelineRun, SourceFile,
         SourceStage, StageKind, StageOutcome, VerifyStage,
     },
+    pcg_view::build_pcg_stage,
     whyml_view::build_whyml_stage,
 };
 use anyhow::{Context, Result, bail};
@@ -164,6 +165,9 @@ impl PipelineRunner {
                 ullbc: StageOutcome::Blocked {
                     upstream: StageKind::Source,
                 },
+                pcg: StageOutcome::Blocked {
+                    upstream: StageKind::Source,
+                },
                 llbc: StageOutcome::Blocked {
                     upstream: StageKind::Source,
                 },
@@ -275,6 +279,9 @@ impl PipelineRunner {
                 ullbc: StageOutcome::Blocked {
                     upstream: StageKind::Mir,
                 },
+                pcg: StageOutcome::Blocked {
+                    upstream: StageKind::Mir,
+                },
                 llbc: StageOutcome::Blocked {
                     upstream: StageKind::Mir,
                 },
@@ -301,38 +308,69 @@ impl PipelineRunner {
             },
         };
 
-        let ullbc_stage = match traces.ullbc.get(&primary_crate) {
+        let (ullbc_stage, pcg_stage, anchored_llbc) = match traces.ullbc.get(&primary_crate) {
             Some(utrace) => {
-                let s3_start = Instant::now();
-                let data = build_ullbc_stage(
+                let pcg_start = Instant::now();
+                let pcg_artifacts = build_pcg_stage(
                     &utrace.initial_ullbc.translated,
                     &utrace.final_ullbc.translated,
                 );
-                StageOutcome::Ready {
+                let pcg_ms = pcg_start.elapsed().as_millis() as u64;
+
+                let s3_start = Instant::now();
+                let u_data = build_ullbc_stage(
+                    &utrace.initial_ullbc.translated,
+                    &utrace.final_ullbc.translated,
+                    &pcg_artifacts.annotated_ullbc,
+                );
+                let u_stage = StageOutcome::Ready {
                     duration_ms: s3_start.elapsed().as_millis() as u64,
                     diagnostics: Box::new([]),
-                    data,
-                }
+                    data: u_data,
+                };
+                let p_stage = StageOutcome::Ready {
+                    duration_ms: pcg_ms,
+                    diagnostics: Box::new([]),
+                    data: pcg_artifacts.stage,
+                };
+                (u_stage, p_stage, pcg_artifacts.anchored_llbc)
             }
-            None => StageOutcome::Failed {
-                duration_ms: 0,
-                error: "ULLBC trace file was not produced".into(),
-                diagnostics: Box::new([]),
-                partial: None,
-            },
+            None => (
+                StageOutcome::Failed {
+                    duration_ms: 0,
+                    error: "ULLBC trace file was not produced".into(),
+                    diagnostics: Box::new([]),
+                    partial: None,
+                },
+                StageOutcome::Blocked {
+                    upstream: StageKind::Ullbc,
+                },
+                HashMap::new(),
+            ),
         };
 
         let s4_start = Instant::now();
-        let llbc_data = build_llbc_stage(&llbc_crates[&primary_crate]);
+        let llbc_data = build_llbc_stage(&llbc_crates[&primary_crate], &anchored_llbc);
         let llbc_stage = StageOutcome::Ready {
             duration_ms: s4_start.elapsed().as_millis() as u64,
             diagnostics: Box::new([]),
             data: llbc_data,
         };
 
-        // Stage 5: LLBC -> WhyML
+        // Stage 6: LLBC -> WhyML (guard against `todo!()` / `unimplemented!()` in backend WIP features like `&mut`)
         let s5_start = Instant::now();
-        let whyml_res = llbc_to_whyml::translate_crates_detailed(&mut llbc_crates, &why3_dir);
+        let whyml_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            llbc_to_whyml::translate_crates_detailed(&mut llbc_crates, &why3_dir)
+        }))
+        .unwrap_or_else(|payload| {
+            let panic_msg = payload
+                .downcast_ref::<&str>()
+                .copied()
+                .map(str::to_owned)
+                .or_else(|| payload.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "llbc_to_whyml panicked".to_owned());
+            Err(anyhow::anyhow!("llbc_to_whyml unsupported feature: {panic_msg}"))
+        });
         let s5_ms = s5_start.elapsed().as_millis() as u64;
 
         let (whyml_stage, fn_lookup) = match whyml_res {
@@ -358,6 +396,7 @@ impl PipelineRunner {
                     source: source_stage,
                     mir: mir_stage,
                     ullbc: ullbc_stage,
+                    pcg: pcg_stage,
                     llbc: llbc_stage,
                     whyml: StageOutcome::Failed {
                         duration_ms: s5_ms,
@@ -428,6 +467,7 @@ impl PipelineRunner {
             source: source_stage,
             mir: mir_stage,
             ullbc: ullbc_stage,
+            pcg: pcg_stage,
             llbc: llbc_stage,
             whyml: whyml_stage,
             verify: verify_stage,
@@ -513,7 +553,9 @@ impl PipelineRunner {
             "--abort-on-error",
             "--translate-all-methods",
             "--treat-box-as-builtin",
-            "--precise-drops",
+            "--mir",
+            "promoted",
+            "--export-borrowck",
             "--index-to-function-calls",
             "--ops-to-function-calls",
             "--reconstruct-asserts",
