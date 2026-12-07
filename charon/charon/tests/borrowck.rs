@@ -249,3 +249,37 @@ fn unsupported_transform_still_emits_the_normal_final_body() -> anyhow::Result<(
     );
     Ok(())
 }
+
+#[test]
+fn borrowck_export_coexists_with_consts_and_foreign_helpers() -> anyhow::Result<()> {
+    let krate = util::translate_rust_text(
+        "pub const LIMIT: i32 = 10;
+         pub const fn cap() -> i32 { LIMIT }
+         pub fn box_user() -> Box<i32> { Box::new(1) }
+         pub fn bump(mut x: i32) -> i32 { let r = &mut x; *r = cap(); x }",
+        &[
+            "--ullbc",
+            "--export-borrowck",
+            "--mir",
+            "promoted",
+            "--treat-box-as-builtin",
+            "--sysroot",
+            "default",
+        ],
+    )?;
+    let bundle = krate.borrowck.as_ref().unwrap();
+    let bump_id = krate
+        .fun_decls
+        .iter()
+        .find(|f| f.item_meta.name.name.last().is_some_and(|e| e.as_ident().is_some_and(|(s, _)| s == "bump")))
+        .unwrap()
+        .def_id;
+    let facts = bundle
+        .bodies
+        .iter()
+        .find(|b| b.function_id == bump_id)
+        .unwrap();
+    assert!(facts.unsupported.is_none(), "{:?}", facts.unsupported);
+    assert_eq!(facts.loans.len(), 1);
+    Ok(())
+}

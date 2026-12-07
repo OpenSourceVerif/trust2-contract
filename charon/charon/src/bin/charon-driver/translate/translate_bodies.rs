@@ -704,18 +704,12 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
             .def_id()
             .as_local()
             .is_some_and(|local| self.i_ctx.t_ctx.spec_mir_bodies.contains_key(&local));
-        if self.i_ctx.t_ctx.translated.options.export_borrowck && !is_spec_body {
-            let function = match self.i_ctx.item_id {
-                Some(ItemId::Fun(id)) => id,
-                _ => unreachable!(),
-            };
-            let local = mir_body.source.def_id().expect_local();
-            let facts = self
-                .i_ctx
-                .t_ctx
-                .borrowck_bodies
-                .get(&local)
-                .expect("matching captured MIR");
+        if self.i_ctx.t_ctx.translated.options.export_borrowck
+            && !is_spec_body
+            && let Some(ItemId::Fun(function)) = self.i_ctx.item_id
+            && let Some(local) = mir_body.source.def_id().as_local()
+            && let Some(facts) = self.i_ctx.t_ctx.borrowck_bodies.get(&local)
+        {
             let info = crate::borrowck::adapt(
                 self.i_ctx.t_ctx.tcx,
                 facts,
