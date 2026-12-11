@@ -234,6 +234,7 @@ dependencies = [
  "ocaml-format",
  "proc-macro-crate 3.5.0",
  "rustc_apfloat",
+ "serde",
  "serde_json",
  "similar-asserts",
  "tempfile",
@@ -952,6 +953,7 @@ dependencies = [
  "dashmap",
  "hashbrown 0.15.5",
  "once_cell",
+ "serde",
 ]
 
 [[package]]
@@ -1140,6 +1142,7 @@ dependencies = [
  "malachite-base",
  "malachite-nz",
  "malachite-q",
+ "serde",
 ]
 
 [[package]]
@@ -1151,6 +1154,7 @@ dependencies = [
  "itertools 0.14.0",
  "libm",
  "malachite-base",
+ "serde",
  "wide",
 ]
 
@@ -1164,6 +1168,7 @@ dependencies = [
  "libm",
  "malachite-base",
  "malachite-nz",
+ "serde",
 ]
 
 [[package]]
@@ -1382,6 +1387,24 @@ name = "pin-project-lite"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+
+[[package]]
+name = "pipeline-viz"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cargo-verify",
+ "charon",
+ "clap",
+ "proc-macro-crate 3.5.0",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+ "ullbc-pcg",
+ "utils",
+ "why3-ptree",
+]
 
 [[package]]
 name = "portable-atomic"
@@ -2069,8 +2092,10 @@ name = "ullbc-pcg"
 version = "0.1.0"
 dependencies = [
  "charon",
+ "charon-driver-bin-interface",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -2189,6 +2214,7 @@ dependencies = [
  "internment",
  "malachite",
  "ocaml-format",
+ "serde",
 ]
 
 [[package]]

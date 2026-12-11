@@ -57,46 +57,47 @@ impl<'tcx> ItemTransCtx<'tcx, '_> {
                 mir_level == MirLevel::Promoted,
                 "--export-borrowck requires --mir promoted"
             );
-            let Some(local) = item_ref
-                .def_id
-                .as_real_def_id()
-                .and_then(|id| id.as_local())
-            else {
-                raise_error!(
-                    self,
-                    span,
-                    "borrowck export requires a local, non-promoted function"
-                );
-            };
-            error_assert!(
-                self,
-                span,
-                !tcx.is_const_fn(local.to_def_id()),
-                "borrowck export does not yet support const functions"
+            let is_const_like = matches!(
+                item_ref.def_id.kind,
+                hax::DefKind::Const { .. }
+                    | hax::DefKind::AnonConst
+                    | hax::DefKind::AssocConst { .. }
+                    | hax::DefKind::InlineConst
+                    | hax::DefKind::Static { .. }
             );
-            let root = tcx.typeck_root_def_id(local.to_def_id()).expect_local();
-            if !self.t_ctx.borrowck_bodies.contains_key(&local) {
-                error_assert!(
-                    self,
-                    span,
-                    !tcx.mir_promoted(root).0.is_stolen(),
-                    "borrowck MIR was already stolen; refusing an optimized-MIR fallback"
-                );
-                self.t_ctx.borrowck_bodies.extend(
-                    rustc_borrowck::consumers::get_bodies_with_borrowck_facts(
-                        tcx,
-                        root,
-                        rustc_borrowck::consumers::ConsumerOptions::PoloniusInputFacts,
-                    ),
-                );
+            if matches!(self.item_id, Some(ItemId::Fun(_)))
+                && !self.monomorphize()
+                && !is_const_like
+                && let Some(local) = item_ref
+                    .def_id
+                    .as_real_def_id()
+                    .and_then(|id| id.as_local())
+                && !tcx.is_const_fn(local.to_def_id())
+            {
+                let root = tcx.typeck_root_def_id(local.to_def_id()).expect_local();
+                if !self.t_ctx.borrowck_bodies.contains_key(&local) {
+                    error_assert!(
+                        self,
+                        span,
+                        !tcx.mir_promoted(root).0.is_stolen(),
+                        "borrowck MIR was already stolen; refusing an optimized-MIR fallback"
+                    );
+                    self.t_ctx.borrowck_bodies.extend(
+                        rustc_borrowck::consumers::get_bodies_with_borrowck_facts(
+                            tcx,
+                            root,
+                            rustc_borrowck::consumers::ConsumerOptions::PoloniusInputFacts,
+                        ),
+                    );
+                }
+                let Some(facts) = self.t_ctx.borrowck_bodies.get(&local) else {
+                    raise_error!(self, span, "rustc returned no borrowck body");
+                };
+                return Ok(Some(crate::borrowck::erase_regions(
+                    tcx,
+                    facts.body.clone(),
+                )));
             }
-            let Some(facts) = self.t_ctx.borrowck_bodies.get(&local) else {
-                raise_error!(self, span, "rustc returned no borrowck body");
-            };
-            return Ok(Some(crate::borrowck::erase_regions(
-                tcx,
-                facts.body.clone(),
-            )));
         }
         let def_id = &item_ref.def_id;
         Ok(match get_mir_for_def_id_and_level(tcx, def_id, mir_level) {

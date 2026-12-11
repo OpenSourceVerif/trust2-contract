@@ -1,5 +1,8 @@
+mod vc_extract;
+
 use anyhow::{Result, anyhow, bail};
-use charon_lib::ast::TranslatedCrate;
+use charon_lib::{ast::TranslatedCrate, trace::TraceSpan};
+use serde::Serialize;
 use utils::{
     why3find_proof::{ProofCertificate, ProofFile},
     yansi::STDERR_IS_TTY_AND_COLOR,
@@ -16,12 +19,139 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Owned, tagged proof status node for serialization and visualization.
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProofNode {
+    /// Discharged directly by `prover` in `time_secs`.
+    Proved {
+        /// Prover identifier (e.g. `alt-ergo@2.6.3`).
+        prover: Box<str>,
+        /// Solver runtime in seconds.
+        time_secs: f64,
+    },
+    /// Discharged when the enclosing parent VC was proved without splitting.
+    ProvedByParent {
+        /// Prover identifier that discharged the parent goal.
+        prover: Box<str>,
+        /// Parent solver runtime in seconds.
+        time_secs: f64,
+    },
+    /// Unproved obligation (`Stuck`).
+    Stuck,
+    /// Proof tactic (such as `split_vc`) decomposing the goal into child subgoals.
+    Tactic {
+        /// Tactic name.
+        tactic: Box<str>,
+        /// Child proof nodes in subgoal order.
+        children: Box<[ProofNode]>,
+    },
+}
+
+impl ProofNode {
+    /// Returns `true` iff this proof node and all of its descendants are proved.
+    pub fn is_complete(&self) -> bool {
+        match self {
+            Self::Proved { .. } | Self::ProvedByParent { .. } => true,
+            Self::Stuck => false,
+            Self::Tactic { children, .. } => children.iter().all(Self::is_complete),
+        }
+    }
+}
+
+/// Single split Verification Condition (VC) subgoal with source provenance and formula text.
+#[derive(Clone, Debug, Serialize)]
+pub struct VcSubgoal {
+    /// 0-based split task index emitted by Why3.
+    pub index: u32,
+    /// Human-readable obligation explanation (e.g. `postcondition #0`, `arithmetic overflow`).
+    pub explanation: Box<str>,
+    /// Originating Rust source span, if present on the VC annotation.
+    pub span: Option<TraceSpan>,
+    /// Prover / tactic outcome for this subgoal.
+    pub status: ProofNode,
+    /// Local constant and axiom hypotheses in scope for this VC.
+    pub context: Box<str>,
+    /// Goal declaration formula.
+    pub goal: Box<str>,
+}
+
+/// Verification result for a single translated WhyML function in theory `Top`.
+#[derive(Clone, Debug, Serialize)]
+pub struct FunctionVc {
+    /// WhyML function name in `Top` (matching `FuncDeclNames::item_ident`).
+    pub whyml_name: Box<str>,
+    /// Root `why3find` proof certificate.
+    pub certificate: ProofNode,
+    /// Individual `split_vc` subgoals extracted via `why3`.
+    pub subgoals: Box<[VcSubgoal]>,
+}
+
+/// Structured verification outcome for a single crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum CrateVerification {
+    /// All verification conditions in the crate were proved.
+    Verified {
+        /// Total `why3find prove` wall-clock time in seconds.
+        elapsed_secs: f64,
+        /// Per-function VC trees and split subgoals.
+        functions: Box<[FunctionVc]>,
+    },
+    /// `why3find` ran solvers, and at least one VC subgoal remained `Stuck`.
+    Unproved {
+        /// Total `why3find prove` wall-clock time in seconds.
+        elapsed_secs: f64,
+        /// Per-function VC trees and split subgoals.
+        functions: Box<[FunctionVc]>,
+    },
+    /// `why3find` exited before updating proof records (e.g. invalid WhyML syntax/types).
+    Aborted {
+        /// Wall-clock duration in seconds.
+        elapsed_secs: f64,
+        /// Captured `why3find` output diagnostics.
+        log: Box<str>,
+    },
+}
+
 pub fn verify_crates(
     why3_out_dir: &Path,
     crates: &HashMap<String, TranslatedCrate>,
     provers: &[&str],
     why3find_config_args: &[OsString],
     why3find_prove_args: &[OsString],
+) -> Result<()> {
+    configure_why3find(why3_out_dir, provers, why3find_config_args)?;
+    for crate_name in crates.keys() {
+        verify_crate(why3_out_dir, crate_name, why3find_prove_args)?;
+    }
+    Ok(())
+}
+
+/// Configures `why3find` and proves all `crates`, returning structured VC subgoals and proof
+/// certificates for both proved and unproved crates without failing on `Stuck` obligations.
+pub fn verify_crates_detailed(
+    why3_out_dir: &Path,
+    crates: &HashMap<String, TranslatedCrate>,
+    crate_root: Option<&Path>,
+    provers: &[&str],
+    why3find_config_args: &[OsString],
+    why3find_prove_args: &[OsString],
+) -> Result<HashMap<String, CrateVerification>> {
+    configure_why3find(why3_out_dir, provers, why3find_config_args)?;
+    let mut results = HashMap::with_capacity(crates.len());
+    for crate_name in crates.keys() {
+        let outcome =
+            verify_crate_detailed(why3_out_dir, crate_name, crate_root, why3find_prove_args)?;
+        results.insert(crate_name.clone(), outcome);
+    }
+    Ok(results)
+}
+
+fn configure_why3find(
+    why3_out_dir: &Path,
+    provers: &[&str],
+    why3find_config_args: &[OsString],
 ) -> Result<()> {
     let why3find_config_output = Command::new("why3find")
         .arg("config")
@@ -38,10 +168,76 @@ pub fn verify_crates(
         io::stderr().write_all(&why3find_config_output.stderr)?;
         bail!("`why3find config` failed");
     }
-    for crate_name in crates.keys() {
-        verify_crate(why3_out_dir, crate_name, why3find_prove_args)?;
-    }
     Ok(())
+}
+
+fn verify_crate_detailed(
+    why3_out_dir: &Path,
+    crate_name: &str,
+    crate_root: Option<&Path>,
+    why3find_prove_args: &[OsString],
+) -> Result<CrateVerification> {
+    let now = Instant::now();
+    let proof_mtime_before = proof_file_path(why3_out_dir, crate_name)
+        .and_then(|path| fs::metadata(path).ok())
+        .and_then(|metadata| metadata.modified().ok());
+    let output = Command::new("why3find")
+        .arg("prove")
+        .args([
+            "--root".as_ref(),
+            why3_out_dir.as_os_str(),
+            format!("{crate_name}.mlw").as_ref(),
+        ])
+        .args(why3find_prove_args)
+        .output()?;
+    let elapsed_secs = now.elapsed().as_secs_f64();
+
+    let Some(proof_path) = proof_file_path(why3_out_dir, crate_name) else {
+        let log = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return Ok(CrateVerification::Aborted {
+            elapsed_secs,
+            log: log.trim().to_owned().into_boxed_str(),
+        });
+    };
+    if fs::metadata(&proof_path)?.modified().ok() == proof_mtime_before {
+        let log = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return Ok(CrateVerification::Aborted {
+            elapsed_secs,
+            log: log.trim().to_owned().into_boxed_str(),
+        });
+    }
+
+    let proof_string = fs::read_to_string(&proof_path)?;
+    let proof_file: ProofFile = serde_json::from_str(&proof_string)?;
+    let functions = match proof_file.proofs.get("Top") {
+        Some(top) => vc_extract::extract_crate_vcs(
+            why3_out_dir,
+            crate_name,
+            crate_root,
+            top.iter().map(|(&k, v)| (k, v)),
+        ),
+        None => Box::new([]),
+    };
+
+    if output.status.success() && functions.iter().all(|f| f.certificate.is_complete()) {
+        Ok(CrateVerification::Verified {
+            elapsed_secs,
+            functions,
+        })
+    } else {
+        Ok(CrateVerification::Unproved {
+            elapsed_secs,
+            functions,
+        })
+    }
 }
 
 fn verify_crate(

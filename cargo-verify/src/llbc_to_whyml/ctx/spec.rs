@@ -11,7 +11,6 @@ use crate::llbc_to_whyml::{error::Result, ident::translate_ident, name_map::Loca
 use charon_lib::ast::SpecClosure;
 
 use why3_ptree::{
-    loc::Position,
     ptree::{Term, TermDesc},
     ptree_helpers,
 };
@@ -28,8 +27,9 @@ impl<'a> Ctx<'a> {
             unreachable!();
         };
 
+        let body = spec_closure.body.as_structured().unwrap();
+        let pos = self.span_pos(body.span);
         let term = self.with_locals(local_names, |self_| {
-            let body = spec_closure.body.as_structured().unwrap();
             self_.translate_outermost_block_to_term(&body.body)
         })?;
         spec_closure
@@ -40,7 +40,7 @@ impl<'a> Ctx<'a> {
             .rev()
             .try_fold(term, |term, (local_id, rvalue)| {
                 Ok(ptree_helpers::term(
-                    Position::default(),
+                    pos,
                     TermDesc::Let(
                         translate_ident(local_names[local_id].as_str().into()),
                         Box::new(self.translate_rvalue_to_term(rvalue)?),
