@@ -108,16 +108,14 @@ impl<'a> Ctx<'a> {
                 significand |= 1 << (Quad::PRECISION - 1);
                 Quad::MIN_EXP - 1 + exp
             } - (Quad::PRECISION - 1) as ExpInt;
-            if value.is_negative() {
-                significand = -significand;
-            }
 
             T::const_(
                 Position::default(),
                 Constant::Real(RealConstant {
                     kind: RealLiteralKind::Unk,
                     real: RealValue {
-                        sig: significand.into(),
+                        is_neg: value.is_negative(),
+                        mantissa: significand.into(),
                         pow2: exp.into(),
                         pow5: Integer::ZERO,
                     },

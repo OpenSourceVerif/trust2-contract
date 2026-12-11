@@ -26,7 +26,7 @@ rustc_apfloat = "0.2.3"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0.151"
 tempfile = "3.27.0"
-why3-ptree = { version = "0.3.1", features = ["serde"] }
+why3-ptree = { version = "0.4.0", features = ["serde"] }
 yansi = { version = "1.0.1", features = ["detect-tty", "detect-env"] }
 
 [dev-dependencies]

@@ -118,7 +118,10 @@ fn format_pattern(pat: &Pattern) -> String {
 fn format_const(c: &Constant) -> String {
     match c {
         Constant::Int(i) => i.int.to_string(),
-        Constant::Real(r) => format!("{}p{}", r.real.sig, r.real.pow2),
+        Constant::Real(r) => {
+            let sign = if r.real.is_neg { "-" } else { "" };
+            format!("{sign}{}p{}", r.real.mantissa, r.real.pow2)
+        }
         Constant::Str(s) => format!("{s:?}"),
     }
 }
@@ -156,7 +159,7 @@ pub fn build_whyml_stage(
 
     let decls: &[Decl] = match &whyml.mlw_file {
         MlwFile::Decls(ds) => ds,
-        MlwFile::Modules(ms) => ms.first().map_or(&[], |(_, ds)| ds),
+        MlwFile::Modules(ms) => ms.first().map_or(&[], |(_, _, ds)| ds),
     };
 
     for decl in decls {

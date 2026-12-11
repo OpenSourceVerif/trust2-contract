@@ -109,8 +109,11 @@ pub fn translate_crates_detailed(
         .into_iter()
         .map(|(arity, field_id)| translate_tuple_field_access(arity, field_id))
         .collect();
-    let tuple_whyml_file =
-        MlwFile::Modules(Box::new([(translate_ident("Tuple".into()), tuple_decls)]));
+    let tuple_whyml_file = MlwFile::Modules(Box::new([(
+        translate_ident("Tuple".into()),
+        None,
+        tuple_decls,
+    )]));
     write_file(tuple_path, &tuple_whyml_file)?;
 
     Ok(outputs)
