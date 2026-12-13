@@ -45,7 +45,11 @@ pub fn charon_span_to_trace(krate: &TranslatedCrate, span: Span) -> Option<Trace
 }
 
 /// Formats a function signature using `fmt`.
-pub(crate) fn format_fun_sig(krate: &TranslatedCrate, fmt: &FmtCtx<'_>, decl: &FunDecl) -> Box<str> {
+pub(crate) fn format_fun_sig(
+    krate: &TranslatedCrate,
+    fmt: &FmtCtx<'_>,
+    decl: &FunDecl,
+) -> Box<str> {
     let short = krate.item_short_name(decl.def_id).to_string_with_ctx(fmt);
     let params = match &decl.body {
         Body::Unstructured(b) => format_sig_inputs(fmt, &b.locals, &decl.signature.inputs),
@@ -349,11 +353,7 @@ fn classify_ullbc_term(
                         )
                     })
                     .collect();
-                edges.push(edge(
-                    otherwise.index() as u32,
-                    "otherwise".into(),
-                    "branch",
-                ));
+                edges.push(edge(otherwise.index() as u32, "otherwise".into(), "branch"));
                 ("switch_int", None, edges.into_boxed_slice())
             }
         },

@@ -271,7 +271,13 @@ fn borrowck_export_coexists_with_consts_and_foreign_helpers() -> anyhow::Result<
     let bump_id = krate
         .fun_decls
         .iter()
-        .find(|f| f.item_meta.name.name.last().is_some_and(|e| e.as_ident().is_some_and(|(s, _)| s == "bump")))
+        .find(|f| {
+            f.item_meta
+                .name
+                .name
+                .last()
+                .is_some_and(|e| e.as_ident().is_some_and(|(s, _)| s == "bump"))
+        })
         .unwrap()
         .def_id;
     let facts = bundle

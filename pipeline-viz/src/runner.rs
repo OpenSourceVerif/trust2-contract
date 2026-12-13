@@ -397,7 +397,9 @@ impl PipelineRunner {
                 .map(str::to_owned)
                 .or_else(|| payload.downcast_ref::<String>().cloned())
                 .unwrap_or_else(|| "llbc_to_whyml panicked".to_owned());
-            Err(anyhow::anyhow!("llbc_to_whyml unsupported feature: {panic_msg}"))
+            Err(anyhow::anyhow!(
+                "llbc_to_whyml unsupported feature: {panic_msg}"
+            ))
         });
         let s5_ms = s5_start.elapsed().as_millis() as u64;
 
@@ -894,7 +896,10 @@ mod tests {
     fn prefers_expected_crate_over_alphabetically_earlier_dependencies() {
         let llbc = HashMap::from([("alpha_dep".to_owned(), ()), ("target_pkg".to_owned(), ())]);
         let mir: HashMap<String, ()> = HashMap::new();
-        assert_eq!(select_primary_crate("target_pkg", &llbc, &mir), "target_pkg");
+        assert_eq!(
+            select_primary_crate("target_pkg", &llbc, &mir),
+            "target_pkg"
+        );
     }
 
     #[test]

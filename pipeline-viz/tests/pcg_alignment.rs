@@ -30,9 +30,9 @@ fn contains_anchor(nodes: &[LlbcStmtNode], target_anchor_id: u32) -> bool {
             contains_anchor(then_body, target_anchor_id)
                 || contains_anchor(else_body, target_anchor_id)
         }
-        LlbcStmtNode::Switch { arms, .. } => {
-            arms.iter().any(|a| contains_anchor(&a.body, target_anchor_id))
-        }
+        LlbcStmtNode::Switch { arms, .. } => arms
+            .iter()
+            .any(|a| contains_anchor(&a.body, target_anchor_id)),
         LlbcStmtNode::Loop { body, .. } => contains_anchor(body, target_anchor_id),
         LlbcStmtNode::Leaf { .. } | LlbcStmtNode::SpecOp { .. } => false,
     })

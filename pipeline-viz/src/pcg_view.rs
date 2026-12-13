@@ -273,8 +273,10 @@ fn node_stable_id(node: Node) -> Box<str> {
             "lp:{}:{}:{:?}:{:?}",
             p.reference.index(),
             p.region.index(),
-            p.base_label.map(|s| (s.location.block.index(), s.location.statement_index)),
-            p.label.map(|s| (s.location.block.index(), s.location.statement_index)),
+            p.base_label
+                .map(|s| (s.location.block.index(), s.location.statement_index)),
+            p.label
+                .map(|s| (s.location.block.index(), s.location.statement_index)),
         )
         .into_boxed_str(),
         Node::ArgumentProjection { argument, region } => {
@@ -480,9 +482,7 @@ fn project_graph(
             Edge::CallAbstraction {
                 callee, location, ..
             } => {
-                let callee_short = krate
-                    .item_short_name(*callee)
-                    .to_string_with_ctx(&fmt);
+                let callee_short = krate.item_short_name(*callee).to_string_with_ctx(&fmt);
                 (
                     "call_abstraction",
                     format!("call {callee_short}").into_boxed_str(),
@@ -572,8 +572,11 @@ fn classify_semantic_anchor(
                 .join(", ");
             Some((
                 "expand",
-                format!("Expand {} → {{{children}}}{cond_suffix}", place_name(*base, locals))
-                    .into_boxed_str(),
+                format!(
+                    "Expand {} → {{{children}}}{cond_suffix}",
+                    place_name(*base, locals)
+                )
+                .into_boxed_str(),
             ))
         }
         Action::Collapse { base, fields, .. } if is_named_base(*base) => {
@@ -584,8 +587,11 @@ fn classify_semantic_anchor(
                 .join(", ");
             Some((
                 "collapse",
-                format!("Collapse {{{children}}} → {}{cond_suffix}", place_name(*base, locals))
-                    .into_boxed_str(),
+                format!(
+                    "Collapse {{{children}}} → {}{cond_suffix}",
+                    place_name(*base, locals)
+                )
+                .into_boxed_str(),
             ))
         }
         Action::AddEdge {
@@ -613,10 +619,9 @@ fn classify_semantic_anchor(
             ))
         }
         Action::RemoveEdge {
-            edge:
-                Edge::Borrow {
-                    borrowed, assigned, ..
-                },
+            edge: Edge::Borrow {
+                borrowed, assigned, ..
+            },
         } => Some((
             "resolve",
             format!(
@@ -627,10 +632,9 @@ fn classify_semantic_anchor(
             .into_boxed_str(),
         )),
         Action::RemoveEdge {
-            edge:
-                Edge::CallAbstraction {
-                    callee, from, to, ..
-                },
+            edge: Edge::CallAbstraction {
+                callee, from, to, ..
+            },
         } => {
             let fmt = krate.into_fmt();
             let callee_name = krate.item_short_name(*callee).to_string_with_ctx(&fmt);
@@ -753,37 +757,34 @@ fn project_analyzed_function(
 
                     let mut step_views = Vec::with_capacity(ph.actions.len());
                     for applied in &ph.actions {
-                        let anchor_id =
-                            classify_semantic_anchor(krate, applied, &analysis.locals).map(
-                                |(akind, summary)| {
-                                    let id = pending_anchors.len() as u32;
-                                    let code = anchor_code(id);
-                                    pending_anchors.push(PendingAnchor {
-                                        anchor_id: id,
-                                        code,
-                                        kind: akind,
-                                        summary,
-                                        ullbc_origin: format!("bb{bb_idx}[{stmt_idx}] {pdisp}")
-                                            .into_boxed_str(),
-                                        placement: UllbcPlacement::Point {
-                                            block: bb_idx,
-                                            stmt_idx,
-                                            after: after_point,
-                                        },
-                                        phase: Some(pkey),
-                                        path_condition: applied
-                                            .condition
-                                            .as_ref()
-                                            .map(format_path_condition),
-                                        span: span.clone(),
-                                    });
-                                    id
-                                },
-                            );
+                        let anchor_id = classify_semantic_anchor(krate, applied, &analysis.locals)
+                            .map(|(akind, summary)| {
+                                let id = pending_anchors.len() as u32;
+                                let code = anchor_code(id);
+                                pending_anchors.push(PendingAnchor {
+                                    anchor_id: id,
+                                    code,
+                                    kind: akind,
+                                    summary,
+                                    ullbc_origin: format!("bb{bb_idx}[{stmt_idx}] {pdisp}")
+                                        .into_boxed_str(),
+                                    placement: UllbcPlacement::Point {
+                                        block: bb_idx,
+                                        stmt_idx,
+                                        after: after_point,
+                                    },
+                                    phase: Some(pkey),
+                                    path_condition: applied
+                                        .condition
+                                        .as_ref()
+                                        .map(format_path_condition),
+                                    span: span.clone(),
+                                });
+                                id
+                            });
                         step_views.push(PcgActionStepView {
                             kind: action_kind_tag(&applied.action),
-                            label: action_label(&applied.action, &analysis.locals)
-                                .into_boxed_str(),
+                            label: action_label(&applied.action, &analysis.locals).into_boxed_str(),
                             path_condition: applied.condition.as_ref().map(format_path_condition),
                             anchor_id,
                             after: project_graph(krate, &applied.after, &analysis.locals, facts),
@@ -842,8 +843,8 @@ fn project_analyzed_function(
             for &(to_bb, actions) in edges {
                 let mut step_views = Vec::with_capacity(actions.len());
                 for applied in actions {
-                    let anchor_id = classify_semantic_anchor(krate, applied, &analysis.locals)
-                        .map(|(akind, summary)| {
+                    let anchor_id = classify_semantic_anchor(krate, applied, &analysis.locals).map(
+                        |(akind, summary)| {
                             let id = pending_anchors.len() as u32;
                             let code = anchor_code(id);
                             pending_anchors.push(PendingAnchor {
@@ -864,7 +865,8 @@ fn project_analyzed_function(
                                 span: None,
                             });
                             id
-                        });
+                        },
+                    );
                     step_views.push(PcgActionStepView {
                         kind: action_kind_tag(&applied.action),
                         label: action_label(&applied.action, &analysis.locals).into_boxed_str(),
@@ -887,9 +889,7 @@ fn project_analyzed_function(
                 let key = (inc.predecessor.map(|b| b.index()), to_bb);
                 PcgIncomingView {
                     from_block: inc.predecessor.map(|b| b.index() as u32),
-                    actions: edge_steps_by_pair
-                        .remove(&key)
-                        .unwrap_or_default(),
+                    actions: edge_steps_by_pair.remove(&key).unwrap_or_default(),
                 }
             })
             .collect::<Vec<_>>()
@@ -942,8 +942,7 @@ fn project_analyzed_function(
     attach_anchors_to_ullbc(&mut annotated_ullbc, &pending_anchors);
 
     // 4. Reconstruct structured LLBC with synthetic `Nop` markers via Charon's real `ullbc_to_llbc`.
-    let anchored_llbc =
-        reconstruct_anchored_llbc(krate, decl.def_id, &pending_anchors, &anchors);
+    let anchored_llbc = reconstruct_anchored_llbc(krate, decl.def_id, &pending_anchors, &anchors);
     let mut placement_map: HashMap<u32, Vec<Box<str>>> = HashMap::new();
     describe_llbc_placements(&anchored_llbc, "top-level", &mut placement_map);
     for anc in &mut anchors {
@@ -1197,7 +1196,9 @@ fn inject_anchor_nops_into_body(
 
     for (from_block, to_block, anchor_ids) in split_edges {
         let target_id = u::BlockId::from_usize(to_block);
-        let term_span = ubody.body[u::BlockId::from_usize(from_block)].terminator.span;
+        let term_span = ubody.body[u::BlockId::from_usize(from_block)]
+            .terminator
+            .span;
         let tramp_stmts = anchor_ids.into_iter().map(mk_nop).collect();
         let tramp_block = u::BlockData {
             statements: tramp_stmts,
@@ -1209,7 +1210,9 @@ fn inject_anchor_nops_into_body(
         };
         let tramp_id = ubody.body.push(tramp_block);
         redirect_normal_edge(
-            &mut ubody.body[u::BlockId::from_usize(from_block)].terminator.kind,
+            &mut ubody.body[u::BlockId::from_usize(from_block)]
+                .terminator
+                .kind,
             target_id,
             tramp_id,
         );
