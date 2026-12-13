@@ -49,6 +49,39 @@ struct ToolchainSection {
     channel: String,
 }
 
+/// Minimal `Cargo.toml` schema used to resolve a workspace target's Rust crate name.
+#[derive(Deserialize)]
+struct PackageManifest {
+    package: Option<ManifestPackageSection>,
+    lib: Option<ManifestTargetSection>,
+}
+
+/// `[package]` section subset carrying the Cargo package name.
+#[derive(Deserialize)]
+struct ManifestPackageSection {
+    name: Option<String>,
+}
+
+/// `[lib]` section subset carrying an explicit library crate name override.
+#[derive(Deserialize)]
+struct ManifestTargetSection {
+    name: Option<String>,
+}
+
+/// Subset of Cargo's `--message-format=json` artifact message used to locate `charon-driver`.
+#[derive(Deserialize)]
+struct CargoArtifactMsg<'a> {
+    reason: &'a str,
+    target: Option<CargoArtifactTarget<'a>>,
+    executable: Option<PathBuf>,
+}
+
+/// Target descriptor within a Cargo `"compiler-artifact"` JSON message.
+#[derive(Deserialize)]
+struct CargoArtifactTarget<'a> {
+    name: &'a str,
+}
+
 /// Stateful, thread-safe runner caching the pinned Rust toolchain, host triple, and warm sandbox.
 pub struct PipelineRunner {
     repo_root: PathBuf,
@@ -121,7 +154,8 @@ impl PipelineRunner {
                     .parent()
                     .context("invalid Cargo.toml path")?
                     .to_path_buf();
-                (pkg_dir, None)
+                let crate_name = infer_manifest_crate_name(&abs_manifest, &pkg_dir);
+                (pkg_dir, Some(crate_name))
             }
         };
 
@@ -202,13 +236,7 @@ impl PipelineRunner {
         let traces = load_traces_from_dir(&trace_dir).unwrap_or_default();
         let mut llbc_crates = read_llbc_dir(&charon_dir).unwrap_or_default();
 
-        // Pick primary crate name.
-        let primary_crate = llbc_crates
-            .keys()
-            .next()
-            .cloned()
-            .or_else(|| traces.mir.keys().next().cloned())
-            .unwrap_or(inferred_name);
+        let primary_crate = select_primary_crate(&inferred_name, &llbc_crates, &traces.mir);
 
         let fun_def_map: HashMap<u32, u32> = traces
             .ullbc
@@ -618,26 +646,111 @@ fn query_host_triple(channel: &str) -> Result<String> {
         .context("missing `host:` line in `rustc -vV`")
 }
 
+/// Resolves `charon-driver`, ensuring workspace builds recompile it via Cargo whenever `charon` or
+/// `cargo-verify` sources change instead of reusing a potentially stale binary on disk.
 fn resolve_or_build_charon_driver(repo_root: &Path, channel: &str) -> Result<PathBuf> {
+    if let Some(driver_env) = env::var_os("CHARON_DRIVER") {
+        let path = PathBuf::from(driver_env);
+        if !path.is_file() {
+            bail!("CHARON_DRIVER={} is not an existing file", path.display());
+        }
+        return Ok(path);
+    }
+
+    if repo_root.join("Cargo.toml").is_file() {
+        let mut cmd = Command::new("rustup");
+        cmd.args([
+            "run",
+            channel,
+            "cargo",
+            "build",
+            "--quiet",
+            "-p",
+            "cargo-verify",
+            "--bin",
+            "charon-driver",
+            "--message-format=json",
+        ]);
+        if !cfg!(debug_assertions) {
+            cmd.arg("--release");
+        }
+        cmd.current_dir(repo_root);
+        let out = cmd
+            .output()
+            .context("failed to invoke cargo to build charon-driver")?;
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            bail!("failed to build charon-driver:\n{}", stderr.trim());
+        }
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        for line in stdout.lines().rev() {
+            if let Ok(msg) = serde_json::from_str::<CargoArtifactMsg<'_>>(line)
+                && msg.reason == "compiler-artifact"
+                && msg.target.is_some_and(|t| t.name == "charon-driver")
+                && let Some(exe) = msg.executable
+                && exe.is_file()
+            {
+                return Ok(exe);
+            }
+        }
+        bail!("cargo build succeeded for charon-driver, but no executable path was reported");
+    }
+
     if let Ok(exe) = env::current_exe() {
-        let sibling = exe.with_file_name("charon-driver");
+        let bin_name = if cfg!(windows) {
+            "charon-driver.exe"
+        } else {
+            "charon-driver"
+        };
+        let sibling = exe.with_file_name(bin_name);
         if sibling.is_file() {
             return Ok(sibling);
         }
     }
-    let debug_bin = repo_root.join("target/debug/charon-driver");
-    if debug_bin.is_file() {
-        return Ok(debug_bin);
+    bail!("could not locate charon-driver binary and no workspace Cargo.toml was found")
+}
+
+/// Resolves the canonical Rust library crate name (`-` normalized to `_`) from `Cargo.toml`.
+fn infer_manifest_crate_name(abs_manifest: &Path, pkg_dir: &Path) -> String {
+    let from_manifest = fs::read_to_string(abs_manifest)
+        .ok()
+        .and_then(|raw| toml::from_str::<PackageManifest>(&raw).ok())
+        .and_then(|m| {
+            m.lib
+                .and_then(|l| l.name)
+                .or_else(|| m.package.and_then(|p| p.name))
+        });
+    let raw_name = from_manifest.unwrap_or_else(|| {
+        pkg_dir
+            .file_name()
+            .and_then(OsStr::to_str)
+            .unwrap_or("crate")
+            .to_owned()
+    });
+    raw_name.replace('-', "_")
+}
+
+/// Picks the primary crate name deterministically, preferring `expected_crate` when present so
+/// multi-crate workspaces never depend on `HashMap` iteration order.
+fn select_primary_crate<V1, V2>(
+    expected_crate: &str,
+    llbc_crates: &HashMap<String, V1>,
+    mir_traces: &HashMap<String, V2>,
+) -> String {
+    if llbc_crates.contains_key(expected_crate) {
+        return expected_crate.to_owned();
     }
-    let status = Command::new("rustup")
-        .args(["run", channel, "cargo", "build", "--bin", "charon-driver"])
-        .current_dir(repo_root)
-        .status()
-        .context("failed to build charon-driver")?;
-    if !status.success() || !debug_bin.is_file() {
-        bail!("failed to build target/debug/charon-driver");
+    if let Some(first_llbc) = llbc_crates.keys().min() {
+        return first_llbc.clone();
     }
-    Ok(debug_bin)
+    if mir_traces.contains_key(expected_crate) {
+        return expected_crate.to_owned();
+    }
+    mir_traces
+        .keys()
+        .min()
+        .cloned()
+        .unwrap_or_else(|| expected_crate.to_owned())
 }
 
 fn detect_verify_feature_args(crate_dir: &Path) -> Vec<String> {
@@ -770,4 +883,31 @@ fn parse_cargo_json_diag(line: &str, crate_dir: &Path) -> Option<CompilerDiag> {
         label,
         rendered,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::select_primary_crate;
+    use std::collections::HashMap;
+
+    #[test]
+    fn prefers_expected_crate_over_alphabetically_earlier_dependencies() {
+        let llbc = HashMap::from([("alpha_dep".to_owned(), ()), ("target_pkg".to_owned(), ())]);
+        let mir: HashMap<String, ()> = HashMap::new();
+        assert_eq!(select_primary_crate("target_pkg", &llbc, &mir), "target_pkg");
+    }
+
+    #[test]
+    fn falls_back_to_mir_trace_or_lexicographical_minimum() {
+        let empty_llbc: HashMap<String, ()> = HashMap::new();
+        let mir = HashMap::from([("alpha_dep".to_owned(), ()), ("target_pkg".to_owned(), ())]);
+        assert_eq!(
+            select_primary_crate("target_pkg", &empty_llbc, &mir),
+            "target_pkg"
+        );
+        assert_eq!(
+            select_primary_crate("overridden_name", &empty_llbc, &mir),
+            "alpha_dep"
+        );
+    }
 }
