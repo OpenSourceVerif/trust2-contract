@@ -198,7 +198,7 @@ pub fn exists(expr: TokenStream) -> TokenStream {
     }
 }
 
-fn crate_name_ident() -> Ident {
+pub(super) fn crate_name_ident() -> Ident {
     Ident::new(&CRATE_NAME, Span::mixed_site())
 }
 
