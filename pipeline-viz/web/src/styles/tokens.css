@@ -1,0 +1,86 @@
+:root {
+  /* Surfaces & Neutrals - clean, high-legibility light slate palette */
+  --bg-app: #f6f7f9;
+  --bg-pane: #ffffff;
+  --bg-subtle: #f1f3f6;
+  --bg-code: #fafbfc;
+  --bg-hover: #edf1f6;
+  --bg-selected: #e6effa;
+
+  /* Typography */
+  --ink-primary: #141b24;
+  --ink-secondary: #465362;
+  --ink-muted: #728091;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+
+  /* Hairlines & Elevation */
+  --line-subtle: #e3e7ed;
+  --line-strong: #c8d0dc;
+
+  /* Semantic Accents (Reserved strictly for semantic meaning) */
+  --host-ink: #1d4ed8;
+  --host-bg: #eff6ff;
+  --host-line: #bfdbfe;
+
+  --spec-ink: #0f766e;
+  --spec-bg: #f0fdfa;
+  --spec-line: #99f6e4;
+
+  --erased-ink: #b91c1c;
+  --erased-bg: #fef2f2;
+  --erased-line: #fecaca;
+
+  --anchor-ink: #92400e;
+  --anchor-bg: #fffbeb;
+  --anchor-line: #fde68a;
+
+  --ok-ink: #15803d;
+  --ok-bg: #f0fdf4;
+  --ok-line: #bbf7d0;
+
+  --err-ink: #be123c;
+  --err-bg: #fff1f2;
+  --err-line: #fecdd3;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body, #root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-app);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+code, pre, textarea.code-input, .mono {
+  font-family: var(--font-mono);
+}
+
+/* Styled scrollbars across all panes */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #cfd6e0;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #adb8c7;
+}

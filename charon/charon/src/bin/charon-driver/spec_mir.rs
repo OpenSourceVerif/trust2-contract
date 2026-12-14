@@ -28,8 +28,10 @@
 //!   active `&mut`.
 
 use crate::hax::Spanned;
+use crate::spec_mir_trace;
 use charon_lib::ast::ContractAssertKind;
 use charon_lib::options::CliOpts;
+use charon_lib::trace::{MirHostBody, MirLegalityIssue, MirRole, MirSpecBody};
 use rustc_abi::{FieldIdx, VariantIdx};
 use rustc_borrowck::consumers::{
     BodyWithBorrowckFacts, Borrows, ConsumerOptions, PlaceConflictBias,
@@ -83,12 +85,18 @@ struct GlobalSpecState {
     /// Whether this compiler invocation translates the crate into ULLBC (`true`) or only erases
     /// specifications for a normal dependency build (`false`).
     record_host_sites: bool,
+    /// Whether `CHARON_TRACE_DIR` pipeline snapshots should be recorded for this crate.
+    record_trace: bool,
     /// Local definitions whose bodies are pure logical specifications.
     spec_bodies: FxHashSet<LocalDefId>,
     /// Pre-loop promoted `Body<'tcx>` handles for specification items, drained by `prepare_crate_specs`.
     stashed_spec_bodies: FxHashMap<LocalDefId, StashedSpecBody>,
     /// Extracted specification sites per host body owner, drained by `prepare_crate_specs`.
     host_sites: FxHashMap<LocalDefId, Vec<HostSpecSite>>,
+    /// Recorded `MirHostBody` snapshots per host body owner when `record_trace` is enabled.
+    trace_hosts: FxHashMap<LocalDefId, MirHostBody>,
+    /// Recorded `MirSpecBody` snapshots per spec body owner when `record_trace` is enabled.
+    trace_specs: FxHashMap<LocalDefId, MirSpecBody>,
 }
 
 static STATE: LazyLock<Mutex<GlobalSpecState>> =
@@ -99,9 +107,12 @@ pub(crate) fn reset_state() {
     let mut state = STATE.lock().unwrap();
     state.session_id += 1;
     state.record_host_sites = false;
+    state.record_trace = false;
     state.spec_bodies.clear();
     state.stashed_spec_bodies.clear();
     state.host_sites.clear();
+    state.trace_hosts.clear();
+    state.trace_specs.clear();
 }
 
 /// Configures whether query hooks should retain specification bodies and `HostSpecSite` metadata
@@ -110,9 +121,12 @@ pub(crate) fn configure_session(record_host_sites: bool) {
     let mut state = STATE.lock().unwrap();
     state.session_id += 1;
     state.record_host_sites = record_host_sites;
+    state.record_trace = record_host_sites && spec_mir_trace::trace_enabled();
     state.spec_bodies.clear();
     state.stashed_spec_bodies.clear();
     state.host_sites.clear();
+    state.trace_hosts.clear();
+    state.trace_specs.clear();
 }
 
 /// Installs `mir_promoted` and `check_liveness` query hooks into `providers`.
@@ -507,7 +521,7 @@ fn mir_promoted_hook<'tcx>(
         return (tcx.alloc_steal_mir(body), promoted_steal);
     }
 
-    process_spec_mir_promoted(tcx, &mut body);
+    process_spec_mir_promoted(tcx, def_id, &mut body);
     let dummy = stash_and_build_dummy_loop(tcx, def_id, body);
     (tcx.alloc_steal_mir(dummy), promoted_steal)
 }
@@ -581,7 +595,7 @@ fn rvalue_mentions_explicit_drop<'tcx>(
 
 /// Validates structural purity invariants on a specification MIR body and strips all implicit
 /// runtime `Drop` terminators.
-fn process_spec_mir_promoted<'tcx>(tcx: TyCtxt<'tcx>, body: &mut Body<'tcx>) {
+fn process_spec_mir_promoted<'tcx>(tcx: TyCtxt<'tcx>, def_id: LocalDefId, body: &mut Body<'tcx>) {
     let mut nested_closures = Vec::new();
 
     for block_data in body.basic_blocks.iter() {
@@ -657,16 +671,30 @@ fn process_spec_mir_promoted<'tcx>(tcx: TyCtxt<'tcx>, body: &mut Body<'tcx>) {
 
     // Specifications operate on pure mathematical snapshots without runtime lifecycles; strip all
     // implicit `Drop` terminators so scope exits never invoke `Destruct` / `Drop::drop` glue.
+    let mut stripped_drops: u32 = 0;
     for block_data in body.basic_blocks_mut() {
         if let Some(terminator) = &mut block_data.terminator
             && let TerminatorKind::Drop { target, .. } = terminator.kind
         {
             terminator.kind = TerminatorKind::Goto { target };
+            stripped_drops += 1;
         }
     }
 
+    let is_type_invariant = is_type_invariant_impl_fn(tcx, def_id);
+    let mut state = STATE.lock().unwrap();
+    if state.record_trace {
+        let trace_body = spec_mir_trace::build_spec_body(
+            tcx,
+            def_id,
+            is_type_invariant,
+            stripped_drops,
+            &nested_closures,
+            body,
+        );
+        state.trace_specs.insert(def_id, trace_body);
+    }
     if !nested_closures.is_empty() {
-        let mut state = STATE.lock().unwrap();
         state.spec_bodies.extend(nested_closures);
     }
 }
@@ -728,9 +756,14 @@ fn process_host_mir_promoted<'tcx>(
         },
     }
 
+    let record_trace = STATE.lock().unwrap().record_trace;
+    let pre_erasure_body = record_trace.then(|| body.clone());
+
     let mut raw_sites = Vec::new();
     let mut spec_closures = Vec::new();
     let mut erased_locals = FxHashSet::default();
+    let mut delim_blocks = FxHashSet::default();
+    let mut spec_blocks = FxHashSet::default();
     let mut next_anchor: u32 = 0;
 
     let num_blocks = body.basic_blocks.len();
@@ -827,6 +860,8 @@ fn process_host_mir_promoted<'tcx>(
         };
 
         spec_closures.push(extracted.closure_def_id);
+        delim_blocks.insert(bb_entry);
+        spec_blocks.insert(bb_spec);
         erased_locals.extend(extracted.temp_locals);
         if spec_dest.projection.is_empty() {
             erased_locals.insert(spec_dest.local);
@@ -934,11 +969,11 @@ fn process_host_mir_promoted<'tcx>(
         }
     }
 
-    if !spec_closures.is_empty() || !raw_sites.is_empty() {
+    if !spec_closures.is_empty() || !raw_sites.is_empty() || pre_erasure_body.is_some() {
         let mut state = STATE.lock().unwrap();
         state.spec_bodies.extend(spec_closures);
-        if state.record_host_sites && !raw_sites.is_empty() {
-            let sites = raw_sites
+        let sites: Vec<HostSpecSite> = if state.record_host_sites && !raw_sites.is_empty() {
+            raw_sites
                 .into_iter()
                 .map(|(raw_kind, closure_def_id, captures, span)| {
                     let kind = match raw_kind {
@@ -964,7 +999,78 @@ fn process_host_mir_promoted<'tcx>(
                         span,
                     }
                 })
-                .collect();
+                .collect()
+        } else {
+            Vec::new()
+        };
+        if let Some(before_body) = pre_erasure_body
+            && state.record_trace
+        {
+            let stmt_touches_erased = |stmt: &mir::Statement<'_>| match &stmt.kind {
+                StatementKind::StorageLive(l) | StatementKind::StorageDead(l) => {
+                    erased_locals.contains(l)
+                }
+                StatementKind::FakeRead(pair) => erased_locals.contains(&pair.1.local),
+                StatementKind::PlaceMention(p) => erased_locals.contains(&p.local),
+                StatementKind::Assign(pair) => erased_locals.contains(&pair.0.local),
+                _ => false,
+            };
+            let before_blocks = spec_mir_trace::snapshot_blocks(
+                tcx,
+                &before_body,
+                |bb, _, stmt| {
+                    if spec_blocks.contains(&bb) {
+                        MirRole::SpecClosure
+                    } else if stmt_touches_erased(stmt) {
+                        MirRole::ErasedTemp
+                    } else {
+                        MirRole::Host
+                    }
+                },
+                |bb, _| {
+                    if delim_blocks.contains(&bb) {
+                        MirRole::SpecDelimiter
+                    } else if spec_blocks.contains(&bb) {
+                        MirRole::SpecClosure
+                    } else {
+                        MirRole::Host
+                    }
+                },
+            );
+            let after_blocks = spec_mir_trace::snapshot_blocks(
+                tcx,
+                body,
+                |bb, _, stmt| {
+                    if spec_blocks.contains(&bb)
+                        && matches!(stmt.kind, StatementKind::PlaceMention(_))
+                    {
+                        MirRole::PlaceMention
+                    } else if spec_blocks.contains(&bb) {
+                        MirRole::SpecDelimiter
+                    } else {
+                        MirRole::Host
+                    }
+                },
+                |bb, _| {
+                    if delim_blocks.contains(&bb) || spec_blocks.contains(&bb) {
+                        MirRole::SpecDelimiter
+                    } else {
+                        MirRole::Host
+                    }
+                },
+            );
+            let trace_host = MirHostBody {
+                def_index: host_def_id.local_def_index.as_u32(),
+                def_path: tcx.def_path_str(host_def_id).into_boxed_str(),
+                span: spec_mir_trace::span_to_trace(tcx, body.span),
+                locals: spec_mir_trace::snapshot_locals(tcx, &before_body, &erased_locals),
+                before_blocks,
+                after_blocks,
+                sites: spec_mir_trace::build_mir_sites(tcx, body, &sites),
+            };
+            state.trace_hosts.insert(host_def_id, trace_host);
+        }
+        if !sites.is_empty() {
             state.host_sites.insert(host_def_id, sites);
         }
     }
@@ -1223,17 +1329,20 @@ pub(crate) fn prepare_crate_specs<'tcx>(
         }
     }
 
-    if tcx.dcx().has_errors().is_some() {
-        return Err(());
-    }
-
-    let (spec_mir_bodies, host_sites) = {
+    let (spec_mir_bodies, host_sites, mut trace_hosts, trace_specs) = {
         let mut state = STATE.lock().unwrap();
         (
             take_stashed_spec_bodies(tcx, &mut state),
             std::mem::take(&mut state.host_sites),
+            std::mem::take(&mut state.trace_hosts),
+            std::mem::take(&mut state.trace_specs),
         )
     };
+
+    if tcx.dcx().has_errors().is_some() {
+        spec_mir_trace::flush_mir_trace(tcx, trace_hosts, trace_specs, true);
+        return Err(());
+    }
 
     let mut borrowck_bodies: FxHashMap<LocalDefId, BodyWithBorrowckFacts<'tcx>> =
         FxHashMap::default();
@@ -1253,16 +1362,25 @@ pub(crate) fn prepare_crate_specs<'tcx>(
             // emitted before we inspect `facts`.
             let _ = tcx.mir_borrowck(root);
             if tcx.dcx().has_errors().is_some() {
+                spec_mir_trace::flush_mir_trace(tcx, trace_hosts, trace_specs, true);
                 return Err(());
             }
             if let Some(facts) = borrowck_bodies.get(&host_def_id) {
-                validate_host_sites_at_anchors(tcx, facts, sites);
+                validate_host_sites_at_anchors(
+                    tcx,
+                    facts,
+                    sites,
+                    trace_hosts.get_mut(&host_def_id),
+                );
             }
         }
         if tcx.dcx().has_errors().is_some() {
+            spec_mir_trace::flush_mir_trace(tcx, trace_hosts, trace_specs, true);
             return Err(());
         }
     }
+
+    spec_mir_trace::flush_mir_trace(tcx, trace_hosts, trace_specs, false);
 
     Ok(PreparedSpecMir {
         spec_mir_bodies,
@@ -1276,6 +1394,7 @@ fn validate_host_sites_at_anchors<'tcx>(
     tcx: TyCtxt<'tcx>,
     facts: &BodyWithBorrowckFacts<'tcx>,
     sites: &[HostSpecSite],
+    mut trace_host: Option<&mut MirHostBody>,
 ) {
     let body = &facts.body;
 
@@ -1293,7 +1412,7 @@ fn validate_host_sites_at_anchors<'tcx>(
     .iterate_to_fixpoint(tcx, body, None)
     .into_results_cursor(body);
 
-    for site in sites {
+    for (site_idx, site) in sites.iter().enumerate() {
         if site.captures.is_empty() {
             continue;
         }
@@ -1311,7 +1430,7 @@ fn validate_host_sites_at_anchors<'tcx>(
         uninit_cursor.seek_before_primary_effect(location);
         borrows_cursor.seek_before_primary_effect(location);
 
-        for capture in &site.captures {
+        for (cap_idx, capture) in site.captures.iter().enumerate() {
             let mir_place = capture.place.to_mir_place(tcx, body);
 
             // 1. Check that the captured place (and all of its sub-places) is initialized and has
@@ -1330,6 +1449,10 @@ fn validate_host_sites_at_anchors<'tcx>(
                 LookupResult::Parent(None) => false,
             };
             if is_uninit {
+                if let Some(host) = trace_host.as_deref_mut() {
+                    host.sites[site_idx].captures[cap_idx].issue =
+                        Some(MirLegalityIssue::MovedOrUninit);
+                }
                 tcx.dcx().span_err(
                     capture.span,
                     "cannot read moved or uninitialized value in specification",
@@ -1361,6 +1484,12 @@ fn validate_host_sites_at_anchors<'tcx>(
                                 .or_else(|| bb.terminator.as_ref().map(|t| t.source_info.span))
                         })
                         .unwrap_or(DUMMY_SP);
+                    if let Some(host) = trace_host.as_deref_mut() {
+                        host.sites[site_idx].captures[cap_idx].issue =
+                            Some(MirLegalityIssue::ActiveMutBorrow {
+                                loan_span: spec_mir_trace::span_to_trace(tcx, loan_span),
+                            });
+                    }
                     let mut diag = tcx.dcx().struct_span_err(
                         capture.span,
                         "cannot read mutably borrowed value in specification",

@@ -49,6 +49,8 @@ pub mod export;
 pub mod name_matcher;
 pub mod options;
 pub mod pretty;
+#[cfg_attr(feature = "charon_on_charon", charon::exclude)]
+pub mod trace;
 pub mod transform;
 
 // Re-export all the ast modules so we can keep the old import structure.

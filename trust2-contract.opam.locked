@@ -1,0 +1,58 @@
+opam-version: "2.0"
+name: "trust2-contract"
+version: "dev"
+synopsis: "Dependencies for trust2-contract"
+maintainer: "Name <email>"
+authors: "Name <email>"
+license: "MIT OR Apache-2.0"
+homepage: "https://github.com/OpenSourceVerif/trust2-contract"
+bug-reports: "https://github.com/OpenSourceVerif/trust2-contract/issues"
+depends: [
+  "base-bigarray" {= "base"}
+  "base-domains" {= "base"}
+  "base-effects" {= "base"}
+  "base-nnp" {= "base"}
+  "base-threads" {= "base"}
+  "base-unix" {= "base"}
+  "conf-autoconf" {= "1"}
+  "conf-gmp" {= "5"}
+  "conf-pkg-config" {= "5"}
+  "cppo" {= "1.8.0"}
+  "cpu" {= "2.0.0"}
+  "csexp" {= "1.5.2"}
+  "dune" {= "3.25.0"}
+  "dune-private-libs" {= "3.24.2"}
+  "dune-site" {= "3.24.2"}
+  "dyn" {= "3.24.2"}
+  "fs-io" {= "3.24.2"}
+  "menhir" {= "20260209"}
+  "menhirCST" {= "20260209"}
+  "menhirGLR" {= "20260209"}
+  "menhirLib" {= "20260209"}
+  "menhirSdk" {= "20260209"}
+  "ocaml" {= "5.4.1"}
+  "ocaml-base-compiler" {= "5.4.1"}
+  "ocaml-compiler" {= "5.4.1"}
+  "ocaml-compiler-libs" {= "v0.17.0"}
+  "ocaml-config" {= "3"}
+  "ocaml-options-vanilla" {= "1"}
+  "ocamlfind" {= "1.9.8"}
+  "ordering" {= "3.24.2"}
+  "pp" {= "2.0.0"}
+  "ppx_derivers" {= "1.2.1"}
+  "ppx_deriving" {= "6.2.0"}
+  "ppxlib" {= "0.39.0"}
+  "sexplib0" {= "v0.17.0"}
+  "stdune" {= "3.24.2"}
+  "terminal_size" {= "0.2.0"}
+  "top-closure" {= "3.24.2"}
+  "why3" {= "1.9.0"}
+  "why3find" {= "1.3.0+dev"}
+  "xdg" {= "3.24.2"}
+  "yojson" {= "3.0.0"}
+  "zarith" {= "1.14"}
+]
+pin-depends: [
+  "why3find.1.3.0+dev"
+  "git+https://git.frama-c.com/pub/why3find.git#e2baf46496d35ba91f5dee8ec284cf52909327cf"
+]
