@@ -303,4 +303,27 @@ mod tests {
             parse::<Expr>(exists(raw)).unwrap(),
         );
     }
+
+    #[test]
+    fn precondition_list_matches_a_short_circuit_conjunction() {
+        let item = quote! { fn f(a: bool, b: bool, e: bool) {} };
+        let list = precondition(quote! { a || b; { let p = e; p }; }, item.clone());
+        let conjunction = precondition(quote! { (a || b) && ({ let p = e; p }) }, item);
+        assert_eq!(
+            parse::<ItemFn>(list).unwrap(),
+            parse::<ItemFn>(conjunction).unwrap(),
+        );
+    }
+
+    #[test]
+    fn precondition_list_rejects_missing_conditions() {
+        let item = quote! { fn f() {} };
+        for input in [quote! {}, quote! { ; true }, quote! { true;; false }] {
+            let error = parse::<syn::ItemMacro>(precondition(input, item.clone())).unwrap();
+            assert_eq!(
+                error.mac.path.segments.last().unwrap().ident,
+                "compile_error"
+            );
+        }
+    }
 }
