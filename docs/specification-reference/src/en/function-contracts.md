@@ -4,7 +4,7 @@
 
 A function contract specifies conditions required when a function is called and conditions guaranteed when it returns normally.
 
-{{#syntax FunctionContract Trusted}}
+{{#syntax FunctionContract Trusted ExternalSpec SpecParameters}}
 
 {{#rule contract.function.intro}}
 
@@ -89,3 +89,25 @@ trait Reader {
 Conditions need to be stored on the method declaration for later handling of implementations and calls. How implementations inherit contracts, and whether they may strengthen guarantees, remains to be defined.
 
 **Special function forms (frontend).** Expanding `#[precondition(x < 100)] const fn f(x: u32) -> u32 { x }` calls non-constant helper functions. Extracting `#[postcondition(|r| r > 0)] async fn f() -> u32 { 1 }` encounters unsupported coroutine types. Supporting these forms requires accommodation of constant contexts and of the value obtained when an async function completes, respectively.
+
+## Contracts for existing functions
+
+`spec!` declares a forwarding function with a contract. A qualified path selects the target. Rust checks the call, which passes each parameter in declaration order.
+
+```rust,ignore
+use trust2_contract::prelude::*;
+
+spec! {
+    #[precondition(x >= 0)]
+    #[postcondition(|r| r == x)]
+    pub fn abs_nonnegative(x: i32) -> i32 = i32::abs;
+}
+
+#[precondition(x >= 0)]
+#[postcondition(|r| r == x)]
+pub fn use_abs(x: i32) -> i32 {
+    abs_nonnegative(x)
+}
+```
+
+Only calls through `abs_nonnegative` use this specification. Direct calls to `i32::abs` are unchanged. The signature limits and semantics of `#[trusted]` apply. Callers prove the preconditions and the author guarantees the postconditions.

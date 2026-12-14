@@ -30,3 +30,15 @@ pub fn trusted_nonnegative(x: i32) -> i32 {
 pub fn use_trusted_contract(x: i32) -> i32 {
     trusted_nonnegative(x)
 }
+
+spec! {
+    #[precondition(x >= 0)]
+    #[postcondition(|r| r == x)]
+    pub fn abs_nonnegative(x: i32) -> i32 = i32::abs;
+}
+
+#[precondition(x >= 0)]
+#[postcondition(|r| r == x)]
+pub fn use_abs(x: i32) -> i32 {
+    abs_nonnegative(x)
+}
