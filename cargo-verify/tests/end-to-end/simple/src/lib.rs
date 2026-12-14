@@ -38,3 +38,10 @@ pub fn check_loop_head(x: u32) -> u32 {
 pub fn increment_with_bindings(x: u32) -> u32 {
     x + 1
 }
+
+#[allow(unused_variables, reason = "y is used only in the assertion")]
+#[postcondition(|r| x == 0 || x != 0 ==> r != 0)]
+pub fn cn_grouping(x: i32, y: i32) -> i32 {
+    contract_assert!(x == 0 && y == 0 || x == y ==> y != 0 && x != 0);
+    x
+}

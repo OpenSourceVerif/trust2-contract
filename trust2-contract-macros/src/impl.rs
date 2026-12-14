@@ -20,6 +20,7 @@ macro_rules! parse_macro_input {
 
 pub fn precondition(expr: TokenStream, item: TokenStream) -> TokenStream {
     let crate_name_ident = crate_name_ident();
+    let expr = parse::rewrite_implications(expr);
     let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
     let mut conditions = match parse::Conditions::parse_terminated.parse2(expr) {
         Ok(conditions) => conditions.into_iter(),
@@ -49,6 +50,7 @@ pub fn precondition(expr: TokenStream, item: TokenStream) -> TokenStream {
 
 pub fn postcondition(expr: TokenStream, item: TokenStream) -> TokenStream {
     let crate_name_ident = crate_name_ident();
+    let expr = parse::rewrite_implications(expr);
     let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
     let expr = parse::replace_keywords(expr, POSTCONDITION_KEYWORDS, &crate_name_ident);
     let conditions = match parse::Conditions::parse_terminated.parse2(expr) {
@@ -107,6 +109,7 @@ pub fn postcondition(expr: TokenStream, item: TokenStream) -> TokenStream {
 
 pub fn invariant(expr: TokenStream, item: TokenStream) -> TokenStream {
     let crate_name_ident = crate_name_ident();
+    let expr = parse::rewrite_implications(expr);
     let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
     let expr = parse_macro_input!(expr as Expr);
     let (type_ident, type_generics) = {
@@ -149,6 +152,7 @@ pub fn invariant(expr: TokenStream, item: TokenStream) -> TokenStream {
 
 pub fn contract_assert(expr: TokenStream) -> TokenStream {
     let crate_name_ident = crate_name_ident();
+    let expr = parse::rewrite_implications(expr);
     let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
     let expr = parse_macro_input!(expr as Expr);
 
@@ -162,6 +166,7 @@ pub fn contract_assert(expr: TokenStream) -> TokenStream {
 
 pub fn contract_assume(expr: TokenStream) -> TokenStream {
     let crate_name_ident = crate_name_ident();
+    let expr = parse::rewrite_implications(expr);
     let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
     let expr = parse_macro_input!(expr as Expr);
 
@@ -179,6 +184,7 @@ pub fn loop_invariant(input: TokenStream) -> TokenStream {
         mut loop_expr,
     } = parse_macro_input!(input as crate::AnnotatedLoop);
     let crate_name_ident = crate_name_ident();
+    let conditions = parse::rewrite_implications(conditions);
     let conditions = parse::replace_keywords(conditions, COMMON_KEYWORDS, &crate_name_ident);
     let mut conditions = match parse::Conditions::parse_terminated.parse2(conditions) {
         Ok(conditions) => conditions.into_iter(),
@@ -229,6 +235,7 @@ pub fn loop_invariant(input: TokenStream) -> TokenStream {
 
 pub fn forall(expr: TokenStream) -> TokenStream {
     let crate_name_ident = crate_name_ident();
+    let expr = parse::rewrite_implications(expr);
     let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
     let expr = parse_macro_input!(expr as Expr);
 
@@ -239,6 +246,7 @@ pub fn forall(expr: TokenStream) -> TokenStream {
 
 pub fn exists(expr: TokenStream) -> TokenStream {
     let crate_name_ident = crate_name_ident();
+    let expr = parse::rewrite_implications(expr);
     let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
     let expr = parse_macro_input!(expr as Expr);
 
