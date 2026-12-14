@@ -8,4 +8,4 @@
 
 记号说明见[文法记号](notations.md#notation)；运算优先级见[条件表达式](expressions.md#operators)。本页与各主题页由同一份文法定义生成。
 
-{{#syntax Specification FunctionContract Precondition Postcondition ResultPredicate TypeInvariant ContractStatement Assertion Assumption Condition Expr Arguments Field UnaryOp BinaryOp Quantifier QuantifierPredicate Implication OldExpression}}
+{{#syntax Specification FunctionContract Precondition Postcondition ResultPredicate TypeInvariant ContractStatement Assertion Assumption Instantiation Condition Expr Arguments Field UnaryOp BinaryOp Quantifier QuantifierPredicate Implication OldExpression}}

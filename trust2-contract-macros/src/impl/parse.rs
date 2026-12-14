@@ -1,5 +1,31 @@
 use proc_macro2::{Group, Ident, Spacing, TokenStream, TokenTree};
 use quote::quote;
+use syn::{
+    Expr, Result, Token, Type,
+    parse::{Parse, ParseStream},
+};
+
+pub struct Instantiation {
+    pub name: Ident,
+    pub ty: Type,
+    pub predicate: Expr,
+    pub witness: Expr,
+}
+
+impl Parse for Instantiation {
+    fn parse(input: ParseStream<'_>) -> Result<Self> {
+        input.parse::<Token![|]>()?;
+        let name = input.parse()?;
+        input.parse::<Token![:]>()?;
+        let ty = input.parse()?;
+        input.parse::<Token![|]>()?;
+        let predicate = input.parse()?;
+        input.parse::<Token![;]>()?;
+        let witness = input.parse()?;
+        input.parse::<Option<Token![;]>>()?;
+        Ok(Self { name, ty, predicate, witness })
+    }
+}
 
 /// Tracks preceding punctuation so member accesses (`x.implies`) and path segments (`a::implies`)
 /// are never rewritten as free specification keywords.

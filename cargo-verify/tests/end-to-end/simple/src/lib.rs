@@ -17,3 +17,10 @@ pub fn strict_sub(a: u32, b: u32) -> u32 {
 pub fn square(x: u8) -> u8 {
     x * x
 }
+
+#[precondition(forall!(|i: i32| i != x || i >= 0))]
+#[postcondition(|r| r >= 0)]
+pub fn nonnegative_from_quantifier(x: i32) -> i32 {
+    instantiate!(|i: i32| i != x || i >= 0; x);
+    x
+}
