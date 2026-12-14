@@ -34,3 +34,15 @@ pub fn forall(_expr: TokenStream) -> TokenStream {
 pub fn exists(_expr: TokenStream) -> TokenStream {
     TokenStream::new()
 }
+
+/// Erased outside verification.
+#[proc_macro]
+pub fn lemma(_input: TokenStream) -> TokenStream {
+    TokenStream::new()
+}
+
+/// Erased outside verification.
+#[proc_macro]
+pub fn apply(_input: TokenStream) -> TokenStream {
+    TokenStream::new()
+}
