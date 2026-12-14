@@ -107,9 +107,10 @@ pub(crate) fn audit_function(ctx: &mut TransformCtx, decl: &FunDecl, pass: &str)
     };
     if let Body::Unstructured(body) = &decl.body {
         let fingerprint = borrowck_body_fingerprint(body);
-        // These passes only change type region representatives / comments.
+        // These passes only change type region representatives, resolved FnPtrs, or comments.
         // They do not move program points or renumber local identities.
         let preserves_points = pass.ends_with("typecheck_and_unify::Check")
+            || pass.ends_with("normalize::skip_trait_refs_when_known::Transform")
             || pass.ends_with("add_missing_info::recover_body_comments::Transform");
         if fingerprint != info.body_fingerprint && !preserves_points {
             info.unsupported

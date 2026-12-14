@@ -24,6 +24,10 @@ mod name_map;
 mod prelude;
 
 pub use error::{Error, Result};
+pub use name_map::{
+    ConstructorIdents, FuncDeclNames, FuncSpecNames, GlobalNames, LocalNames, NameMap,
+    TypeDeclNames, TypeDeclSubIdents,
+};
 
 use ctx::translate_crate;
 use ident::{local_temp_ident, translate_ident, tuple_field_accessor_ident};
@@ -33,6 +37,7 @@ use bumpalo::Bump;
 use charon_lib::ast::{FieldId, TranslatedCrate};
 use include_dir::{Dir, include_dir};
 use ocaml_format::{Doc, FormattingOptions};
+use serde::Serialize;
 use why3_ptree::{
     expr::RsKind,
     ity::Mask,
@@ -49,18 +54,47 @@ use std::{
     path::Path,
 };
 
+/// 单个 crate 翻译得到的强类型 WhyML 产物（语法树、名字映射与格式化源码）。
+#[derive(Serialize)]
+pub struct TranslatedWhymlCrate {
+    /// 携带源码位置与 VC 归因属性的 WhyML 语法树。
+    pub mlw_file: MlwFile,
+    /// LLBC 条目/局部变量/规格闭包到 WhyML 标识符的名字映射。
+    pub name_map: NameMap,
+    /// 格式化后的 `.mlw` 文本。
+    pub mlw_source: Box<str>,
+}
+
 /// 把若干 crate 的 LLBC 翻译成 WhyML 并写到 `why3_out_dir`。
 pub fn translate_crates(
     crates: &mut HashMap<String, TranslatedCrate>,
     why3_out_dir: &Path,
 ) -> anyhow::Result<()> {
+    translate_crates_detailed(crates, why3_out_dir).map(|_| ())
+}
+
+/// 把若干 crate 的 LLBC 翻译成 WhyML 写入 `why3_out_dir`，同时返回各 crate 的强类型翻译产物。
+pub fn translate_crates_detailed(
+    crates: &mut HashMap<String, TranslatedCrate>,
+    why3_out_dir: &Path,
+) -> anyhow::Result<HashMap<String, TranslatedWhymlCrate>> {
+    fs::create_dir_all(why3_out_dir)?;
+    let mut outputs = HashMap::with_capacity(crates.len());
     let mut tuple_field_accesses = HashSet::new();
     for (crate_name_, crate_) in crates {
-        let (whyml_file, tuple_field_accesses_) = translate_crate(crate_)?;
+        let translated = translate_crate(crate_)?;
+        let mlw_source = format_mlw_file(&translated.mlw_file);
+        fs::write(why3_out_dir.join(format!("{crate_name_}.mlw")), &mlw_source)?;
 
-        write_file(why3_out_dir.join(format!("{crate_name_}.mlw")), &whyml_file)?;
-
-        tuple_field_accesses.extend(tuple_field_accesses_);
+        tuple_field_accesses.extend(translated.tuple_field_accesses);
+        outputs.insert(
+            crate_name_.clone(),
+            TranslatedWhymlCrate {
+                mlw_file: translated.mlw_file,
+                name_map: translated.name_map,
+                mlw_source: mlw_source.into_boxed_str(),
+            },
+        );
     }
 
     const WHYML_LIB: Dir<'_> =
@@ -82,16 +116,21 @@ pub fn translate_crates(
     )]));
     write_file(tuple_path, &tuple_whyml_file)?;
 
-    Ok(())
+    Ok(outputs)
+}
+
+/// 把 WhyML 语法树格式化为文本字符串。
+pub fn format_mlw_file(whyml_file: &MlwFile) -> String {
+    let arena = Bump::new();
+    let mut doc = Doc::new();
+    mlw_printer::pp_mlw_file(None, &mut doc, &arena, whyml_file);
+    doc.display(&FormattingOptions::default()).to_string()
 }
 
 /// 把 WhyML 语法树格式化后写入文件。
 fn write_file(path: impl AsRef<Path>, whyml_file: &MlwFile) -> anyhow::Result<()> {
     let mut file = File::create(path)?;
-    let arena = Bump::new();
-    let mut doc = Doc::new();
-    mlw_printer::pp_mlw_file(None, &mut doc, &arena, whyml_file);
-    write!(file, "{}", doc.display(&FormattingOptions::default()))?;
+    write!(file, "{}", format_mlw_file(whyml_file))?;
     Ok(())
 }
 
