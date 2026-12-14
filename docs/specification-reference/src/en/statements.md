@@ -4,7 +4,7 @@
 
 Statement annotations express conditions at a particular point in a function body.
 
-{{#syntax ContractStatement}}
+{{#syntax ContractStatement SplitCase}}
 
 {{#rule contract.statement.intro}}
 
@@ -27,11 +27,27 @@ pub fn check(x: u8) {
 
 The assertion follows from the preceding assumption. This does not prove that `x < 16` holds for every call to `check`.
 
+
+## Proof by cases
+
+`split_case!(P);` marks a point where Why3 can split the remaining proof into the cases `P` and `!P`. The Boolean condition can refer to variables in scope at the annotation. The proof must account for both cases. Ordinary Rust builds erase the annotation.
+
+```rust,ignore
+use trust2_contract::prelude::*;
+
+#[postcondition(|result| result == 0 || result == x)]
+pub fn zero_or_input(x: i32, keep: bool) -> i32 {
+    let retain = x >= 0 && keep;
+    split_case!(retain);
+    if retain { x } else { 0 }
+}
+```
+
 {{#rule contract.statement.boundary}}
 
 ## Implementation boundaries <a id="contract.statement.boundary-title"></a>
 
-- **Frontend `rust-llbc`**: supports assertions and assumptions, retaining their conditions, kinds, and positions.
-- **Backend `llbc-why3`**: translates them to WhyML `assert` and `assume`, respectively.
+- **Frontend `rust-llbc`**: retains the condition, kind, and position of assertions, assumptions, and case splits.
+- **Backend `llbc-why3`**: translates assertions and assumptions to WhyML `assert` and `assume`. A case split produces two guarded proof cases.
 
 See [Assertions](assertions.md) and [Assumptions](assumptions.md) for specific uses and limitations.

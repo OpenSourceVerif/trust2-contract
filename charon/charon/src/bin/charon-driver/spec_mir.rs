@@ -1,8 +1,8 @@
 //! Pre-borrowck specification extraction, host MIR cleanup, and anchor legality checking.
 //!
 //! `trust2-contract` lowers surface specifications (`#[precondition]`, `#[postcondition]`,
-//! `#[invariant]`, `contract_assert!`, `contract_assume!`, `forall!`, `exists!`) into closures
-//! passed to `trust2_contract::internal::*` helpers so `rustc` performs name resolution, type
+//! `#[invariant]`, `contract_assert!`, `contract_assume!`, `split_case!`, `forall!`, `exists!`)
+//! into closures passed to `trust2_contract::internal::*` helpers so `rustc` performs name resolution, type
 //! checking, and closure capture analysis.
 //!
 //! Leaving those helper calls and closure captures in the host MIR causes two problems:
@@ -190,8 +190,7 @@ enum SpecCallKind {
     Anchor,
     Precondition,
     Postcondition,
-    Assert,
-    Assume,
+    Inline(ContractAssertKind),
     ForAll,
     Exists,
 }
@@ -203,10 +202,9 @@ pub(crate) enum HostSpecKind {
     Precondition,
     /// Function postcondition (`#[postcondition(...)]`).
     Postcondition,
-    /// Inline assertion or assumption (`contract_assert!` / `contract_assume!`) anchored at an
-    /// `internal::anchor(anchor_id)` call.
+    /// Inline specification anchored at an `internal::anchor(anchor_id)` call.
     InlineAssert {
-        /// Assertion vs assumption kind.
+        /// Inline specification kind.
         kind: ContractAssertKind,
         /// 0-based anchor identifier encoded in `internal::anchor(anchor_id)`.
         anchor_id: u32,
@@ -338,7 +336,7 @@ pub(crate) struct SavedCapture {
 /// Metadata recorded for a single specification site inside a host MIR body.
 #[derive(Clone, Debug)]
 pub(crate) struct HostSpecSite {
-    /// Specification kind (precondition, postcondition, or anchored inline assert/assume).
+    /// Specification kind (precondition, postcondition, or anchored inline specification).
     pub kind: HostSpecKind,
     /// Local `DefId` of the specification closure.
     pub closure_def_id: LocalDefId,
@@ -371,8 +369,9 @@ fn recognize_spec_call(tcx: TyCtxt<'_>, def_id: DefId) -> Option<SpecCallKind> {
         "anchor" => Some(SpecCallKind::Anchor),
         "precondition" => Some(SpecCallKind::Precondition),
         "postcondition" => Some(SpecCallKind::Postcondition),
-        "contract_assert" => Some(SpecCallKind::Assert),
-        "contract_assume" => Some(SpecCallKind::Assume),
+        "contract_assert" => Some(SpecCallKind::Inline(ContractAssertKind::Assert)),
+        "contract_assume" => Some(SpecCallKind::Inline(ContractAssertKind::Assume)),
+        "split_case" => Some(SpecCallKind::Inline(ContractAssertKind::SplitCase)),
         "forall" => Some(SpecCallKind::ForAll),
         "exists" => Some(SpecCallKind::Exists),
         _ => None,
@@ -627,8 +626,7 @@ fn process_spec_mir_promoted<'tcx>(tcx: TyCtxt<'tcx>, body: &mut Body<'tcx>) {
                         | SpecCallKind::Anchor
                         | SpecCallKind::Precondition
                         | SpecCallKind::Postcondition
-                        | SpecCallKind::Assert
-                        | SpecCallKind::Assume
+                        | SpecCallKind::Inline(_)
                 )
             ) {
                 tcx.dcx().span_err(
@@ -811,10 +809,7 @@ fn process_host_mir_promoted<'tcx>(
             (
                 SpecCallKind::Entry,
                 SpecCallKind::Precondition | SpecCallKind::Postcondition
-            ) | (
-                SpecCallKind::Anchor,
-                SpecCallKind::Assert | SpecCallKind::Assume
-            )
+            ) | (SpecCallKind::Anchor, SpecCallKind::Inline(_))
         );
         if !valid_pair {
             continue;
@@ -867,14 +862,9 @@ fn process_host_mir_promoted<'tcx>(
                     TerminatorKind::Goto { target: bb_after };
                 RawHostSiteKind::Postcondition
             }
-            SpecCallKind::Assert | SpecCallKind::Assume => {
+            SpecCallKind::Inline(kind) => {
                 let anchor_id = next_anchor;
                 next_anchor += 1;
-                let kind = if spec_call_kind == SpecCallKind::Assert {
-                    ContractAssertKind::Assert
-                } else {
-                    ContractAssertKind::Assume
-                };
                 if let TerminatorKind::Call { args, .. } =
                     &mut body.basic_blocks_mut()[bb_entry].terminator_mut().kind
                     && let Some(first_arg) = args.first_mut()

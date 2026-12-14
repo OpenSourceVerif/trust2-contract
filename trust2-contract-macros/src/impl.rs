@@ -105,27 +105,27 @@ pub fn invariant(expr: TokenStream, item: TokenStream) -> TokenStream {
 }
 
 pub fn contract_assert(expr: TokenStream) -> TokenStream {
-    let crate_name_ident = crate_name_ident();
-    let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
-    let expr = parse_macro_input!(expr as Expr);
-
-    quote! {
-        {
-            ::#crate_name_ident::internal::anchor(0);
-            ::#crate_name_ident::internal::contract_assert(|| #expr);
-        }
-    }
+    inline_spec(expr, "contract_assert")
 }
 
 pub fn contract_assume(expr: TokenStream) -> TokenStream {
+    inline_spec(expr, "contract_assume")
+}
+
+pub fn split_case(expr: TokenStream) -> TokenStream {
+    inline_spec(expr, "split_case")
+}
+
+fn inline_spec(expr: TokenStream, helper: &str) -> TokenStream {
     let crate_name_ident = crate_name_ident();
     let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
     let expr = parse_macro_input!(expr as Expr);
+    let helper = Ident::new(helper, Span::mixed_site());
 
     quote! {
         {
             ::#crate_name_ident::internal::anchor(0);
-            ::#crate_name_ident::internal::contract_assume(|| #expr);
+            ::#crate_name_ident::internal::#helper(|| #expr);
         }
     }
 }

@@ -569,6 +569,7 @@ and pp_builtin_fun_id (fmt : Format.formatter) (aid : builtin_fun_id) : unit =
   | SpecOld -> pp_string fmt "SpecOld"
   | SpecAssert -> pp_string fmt "SpecAssert"
   | SpecAssume -> pp_string fmt "SpecAssume"
+  | SpecSplitCase -> pp_string fmt "SpecSplitCase"
   | ArrayToSliceShared -> pp_string fmt "ArrayToSliceShared"
   | ArrayToSliceMut -> pp_string fmt "ArrayToSliceMut"
   | ArrayRepeat -> pp_string fmt "ArrayRepeat"
@@ -1809,6 +1810,7 @@ let pp_contract_assert_kind (fmt : Format.formatter)
   match kind with
   | CAssert -> pp_string fmt "contract_assert"
   | CAssume -> pp_string fmt "contract_assume"
+  | CSplitCase -> pp_string fmt "split_case"
 
 let pp_quant_kind (fmt : Format.formatter) (kind : quant_kind) : unit =
   match kind with

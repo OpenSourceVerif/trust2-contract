@@ -17,3 +17,10 @@ pub fn strict_sub(a: u32, b: u32) -> u32 {
 pub fn square(x: u8) -> u8 {
     x * x
 }
+
+#[postcondition(|r| r == 0 || r == x)]
+pub fn zero_or_input(x: i32, keep: bool) -> i32 {
+    let retain = x >= 0 && keep;
+    split_case!(retain);
+    if retain { x } else { 0 }
+}

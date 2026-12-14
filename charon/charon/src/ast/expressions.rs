@@ -499,6 +499,8 @@ pub enum BuiltinFunId {
     ///
     /// This is used instead of `AggregateKind::RawPtr` when `--ops-to-function-calls` is set.
     PtrFromParts(RefKind),
+    /// trust2-contract case split. Will be eliminated.
+    SpecSplitCase,
 }
 
 /// One of 8 built-in indexing operations.

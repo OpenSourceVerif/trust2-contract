@@ -669,6 +669,8 @@ pub enum ContractAssertKind {
     Assert,
     #[cfg_attr(feature = "charon_on_charon", charon::rename("CAssume"))]
     Assume,
+    #[cfg_attr(feature = "charon_on_charon", charon::rename("CSplitCase"))]
+    SplitCase,
 }
 
 #[derive(

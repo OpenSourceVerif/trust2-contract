@@ -7,7 +7,7 @@
 /// Delimits the start of a function contract block (`#[precondition]` / `#[postcondition]`).
 pub fn entry() {}
 
-/// Marks the program point of an inline `contract_assert!` or `contract_assume!` with a 0-based ID.
+/// Marks the program point of an inline specification with a 0-based ID.
 pub fn anchor(_: u32) {}
 
 /// Attaches a precondition closure to the enclosing function.
@@ -27,6 +27,9 @@ pub fn contract_assert<T: FnOnce() -> bool>(_: T) {}
 
 /// Assumes a logical predicate at the current program point.
 pub fn contract_assume<T: FnOnce() -> bool>(_: T) {}
+
+/// Requests a proof split on a Boolean predicate at the current program point.
+pub fn split_case<T: FnOnce() -> bool>(_: T) {}
 
 /// Universal quantifier over logical values of type `T`.
 pub fn forall<T, U: FnOnce(T) -> bool>(_: U) -> bool {
