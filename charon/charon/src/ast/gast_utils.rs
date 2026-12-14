@@ -135,6 +135,7 @@ impl FunSpecs {
         Self {
             preconditions: Vec::new(),
             postconditions: Vec::new(),
+            trusted: false,
         }
     }
 

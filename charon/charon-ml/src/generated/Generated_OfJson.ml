@@ -2680,7 +2680,11 @@ and fun_specs_of_json (ctx : of_json_ctx) (js : json) :
   combine_error_msgs js __FUNCTION__
     (match js with
     | `Assoc
-        [ ("preconditions", preconditions); ("postconditions", postconditions) ]
+        [
+          ("preconditions", preconditions);
+          ("postconditions", postconditions);
+          ("trusted", trusted);
+        ]
       ->
         let* preconditions =
           list_of_json spec_closure_of_json ctx preconditions
@@ -2688,7 +2692,8 @@ and fun_specs_of_json (ctx : of_json_ctx) (js : json) :
         let* postconditions =
           list_of_json spec_closure_of_json ctx postconditions
         in
-        Ok ({ preconditions; postconditions } : fun_specs)
+        let* trusted = bool_of_json ctx trusted in
+        Ok ({ preconditions; postconditions; trusted } : fun_specs)
     | _ -> Error "")
 
 and g_declaration_group_of_json :

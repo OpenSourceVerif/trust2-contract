@@ -1,9 +1,9 @@
 //! Pre-borrowck specification extraction, host MIR cleanup, and anchor legality checking.
 //!
 //! `trust2-contract` lowers surface specifications (`#[precondition]`, `#[postcondition]`,
-//! `#[invariant]`, `contract_assert!`, `contract_assume!`, `forall!`, `exists!`) into closures
-//! passed to `trust2_contract::internal::*` helpers so `rustc` performs name resolution, type
-//! checking, and closure capture analysis.
+//! `#[trusted]`, `#[invariant]`, `contract_assert!`, `contract_assume!`, `forall!`, `exists!`)
+//! into closures passed to `trust2_contract::internal::*` helpers so `rustc` performs name
+//! resolution, type checking, and closure capture analysis.
 //!
 //! Leaving those helper calls and closure captures in the host MIR causes two problems:
 //! 1. Specifications consume non-`Copy` values (`E0382`) or conflict with host borrows (`E0502`),
@@ -190,6 +190,7 @@ enum SpecCallKind {
     Anchor,
     Precondition,
     Postcondition,
+    Trusted,
     Assert,
     Assume,
     ForAll,
@@ -203,6 +204,8 @@ pub(crate) enum HostSpecKind {
     Precondition,
     /// Function postcondition (`#[postcondition(...)]`).
     Postcondition,
+    /// Trusted function contract (`#[trusted]`).
+    Trusted,
     /// Inline assertion or assumption (`contract_assert!` / `contract_assume!`) anchored at an
     /// `internal::anchor(anchor_id)` call.
     InlineAssert {
@@ -371,6 +374,7 @@ fn recognize_spec_call(tcx: TyCtxt<'_>, def_id: DefId) -> Option<SpecCallKind> {
         "anchor" => Some(SpecCallKind::Anchor),
         "precondition" => Some(SpecCallKind::Precondition),
         "postcondition" => Some(SpecCallKind::Postcondition),
+        "trusted" => Some(SpecCallKind::Trusted),
         "contract_assert" => Some(SpecCallKind::Assert),
         "contract_assume" => Some(SpecCallKind::Assume),
         "forall" => Some(SpecCallKind::ForAll),
@@ -627,6 +631,7 @@ fn process_spec_mir_promoted<'tcx>(tcx: TyCtxt<'tcx>, body: &mut Body<'tcx>) {
                         | SpecCallKind::Anchor
                         | SpecCallKind::Precondition
                         | SpecCallKind::Postcondition
+                        | SpecCallKind::Trusted
                         | SpecCallKind::Assert
                         | SpecCallKind::Assume
                 )
@@ -721,6 +726,7 @@ fn process_host_mir_promoted<'tcx>(
     enum RawHostSiteKind {
         Precondition,
         Postcondition,
+        Trusted,
         InlineAssert {
             kind: ContractAssertKind,
             anchor_id: u32,
@@ -810,7 +816,7 @@ fn process_host_mir_promoted<'tcx>(
             (delim_kind, spec_call_kind),
             (
                 SpecCallKind::Entry,
-                SpecCallKind::Precondition | SpecCallKind::Postcondition
+                SpecCallKind::Precondition | SpecCallKind::Postcondition | SpecCallKind::Trusted
             ) | (
                 SpecCallKind::Anchor,
                 SpecCallKind::Assert | SpecCallKind::Assume
@@ -845,7 +851,7 @@ fn process_host_mir_promoted<'tcx>(
             .collect();
 
         let raw_kind = match spec_call_kind {
-            SpecCallKind::Precondition => {
+            SpecCallKind::Precondition | SpecCallKind::Postcondition | SpecCallKind::Trusted => {
                 if entry_dest.projection.is_empty() {
                     erased_locals.insert(entry_dest.local);
                 }
@@ -854,18 +860,12 @@ fn process_host_mir_promoted<'tcx>(
                 body.basic_blocks_mut()[bb_spec].statements = mention_stmts;
                 body.basic_blocks_mut()[bb_spec].terminator_mut().kind =
                     TerminatorKind::Goto { target: bb_after };
-                RawHostSiteKind::Precondition
-            }
-            SpecCallKind::Postcondition => {
-                if entry_dest.projection.is_empty() {
-                    erased_locals.insert(entry_dest.local);
+                match spec_call_kind {
+                    SpecCallKind::Precondition => RawHostSiteKind::Precondition,
+                    SpecCallKind::Postcondition => RawHostSiteKind::Postcondition,
+                    SpecCallKind::Trusted => RawHostSiteKind::Trusted,
+                    _ => unreachable!(),
                 }
-                body.basic_blocks_mut()[bb_entry].terminator_mut().kind =
-                    TerminatorKind::Goto { target: bb_spec };
-                body.basic_blocks_mut()[bb_spec].statements = mention_stmts;
-                body.basic_blocks_mut()[bb_spec].terminator_mut().kind =
-                    TerminatorKind::Goto { target: bb_after };
-                RawHostSiteKind::Postcondition
             }
             SpecCallKind::Assert | SpecCallKind::Assume => {
                 let anchor_id = next_anchor;
@@ -944,6 +944,7 @@ fn process_host_mir_promoted<'tcx>(
                     let kind = match raw_kind {
                         RawHostSiteKind::Precondition => HostSpecKind::Precondition,
                         RawHostSiteKind::Postcondition => HostSpecKind::Postcondition,
+                        RawHostSiteKind::Trusted => HostSpecKind::Trusted,
                         RawHostSiteKind::InlineAssert {
                             kind,
                             anchor_id,
@@ -1298,7 +1299,9 @@ fn validate_host_sites_at_anchors<'tcx>(
             continue;
         }
         let location = match site.kind {
-            HostSpecKind::Precondition | HostSpecKind::Postcondition => Location::START,
+            HostSpecKind::Precondition | HostSpecKind::Postcondition | HostSpecKind::Trusted => {
+                Location::START
+            }
             HostSpecKind::InlineAssert { location, .. } => {
                 debug_assert_eq!(
                     body.basic_blocks[location.block].statements.len(),

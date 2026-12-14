@@ -62,6 +62,54 @@ pub fn postcondition(expr: TokenStream, item: TokenStream) -> TokenStream {
     }
 }
 
+pub fn trusted(attr: TokenStream, item: TokenStream) -> TokenStream {
+    if !attr.is_empty() {
+        return Error::new_spanned(attr, "`#[trusted]` takes no arguments").into_compile_error();
+    }
+    let mut item = parse_macro_input!(item as ItemFn);
+    let sig = &item.sig;
+    if matches!(sig.safety, syn::Safety::Unsafe(_))
+        || sig.asyncness.is_some()
+        || sig.constness.is_some()
+        || sig.abi.is_some()
+        || !sig.generics.params.is_empty()
+        || sig.generics.where_clause.is_some()
+        || sig.receiver().is_some()
+    {
+        return Error::new_spanned(
+            sig,
+            "`#[trusted]` requires a safe, non-generic synchronous Rust function",
+        )
+        .into_compile_error();
+    }
+    for input in &sig.inputs {
+        let syn::FnArg::Typed(input) = input else {
+            unreachable!("receivers have already been rejected");
+        };
+        let simple = match input.pat.as_ref() {
+            syn::Pat::Ident(pat) => pat.by_ref.is_none() && pat.subpat.is_none(),
+            syn::Pat::Wild(_) => true,
+            _ => false,
+        };
+        if !simple {
+            return Error::new_spanned(
+                &input.pat,
+                "`#[trusted]` requires plain by-value parameters",
+            )
+            .into_compile_error();
+        }
+    }
+    let crate_name_ident = crate_name_ident();
+    let marker = parse_quote! {
+        {
+            ::#crate_name_ident::internal::entry();
+            ::#crate_name_ident::internal::trusted(|| true);
+        }
+    };
+    item.block.stmts.insert(0, marker);
+    quote! { #item }
+}
+
 pub fn invariant(expr: TokenStream, item: TokenStream) -> TokenStream {
     let crate_name_ident = crate_name_ident();
     let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
@@ -230,6 +278,19 @@ mod tests {
             parse::<ItemFn>(expect).unwrap(),
             parse::<ItemFn>(result).unwrap(),
         );
+    }
+
+    #[test]
+    fn trusted_rejects_arguments_and_unsupported_function_forms() {
+        for result in [
+            trusted(quote! { true }, quote! { fn f() {} }),
+            trusted(quote! {}, quote! { async fn f() {} }),
+            trusted(quote! {}, quote! { unsafe fn f() {} }),
+            trusted(quote! {}, quote! { fn f<T>(x: T) {} }),
+            trusted(quote! {}, quote! { fn f(ref x: i32) {} }),
+        ] {
+            assert!(result.to_string().contains("compile_error"));
+        }
     }
 
     #[test]

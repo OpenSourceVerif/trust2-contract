@@ -4,7 +4,7 @@
 //! these helpers so `rustc` typechecks the specification expressions against the surrounding
 //! scope. `charon-driver` intercepts and erases them before borrow checking.
 
-/// Delimits the start of a function contract block (`#[precondition]` / `#[postcondition]`).
+/// Delimits the start of a function contract block.
 pub fn entry() {}
 
 /// Marks the program point of an inline `contract_assert!` or `contract_assume!` with a 0-based ID.
@@ -15,6 +15,9 @@ pub fn precondition<T: FnOnce() -> bool>(_: T) {}
 
 /// Attaches a postcondition closure receiving the return value `T` to the enclosing function.
 pub fn postcondition<T, U: FnOnce(T) -> bool>(_: U) {}
+
+/// Marks a function whose contract is trusted by the verification backend.
+pub fn trusted<T: FnOnce() -> bool>(_: T) {}
 
 /// Trait implemented by `#[invariant(...)]` for types carrying data invariants.
 pub trait TypeInvariant {

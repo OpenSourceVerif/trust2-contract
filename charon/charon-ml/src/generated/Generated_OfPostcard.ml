@@ -2236,7 +2236,8 @@ and fun_specs_of_postcard (ctx : of_postcard_ctx) (st : postcard_state) :
   combine_error_msgs st __FUNCTION__
     (let* preconditions = list_of_postcard spec_closure_of_postcard ctx st in
      let* postconditions = list_of_postcard spec_closure_of_postcard ctx st in
-     Ok ({ preconditions; postconditions } : fun_specs))
+     let* trusted = bool_of_postcard ctx st in
+     Ok ({ preconditions; postconditions; trusted } : fun_specs))
 
 and g_declaration_group_of_postcard :
     'a0.

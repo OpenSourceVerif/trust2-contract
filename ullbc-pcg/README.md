@@ -139,7 +139,7 @@ PCG 绘图保留 ULLBC 的 `_0`、`(*r)`、区域编号和程序点，左侧语�
 | `visualization/` | MIR-PCG 网页布局适配；见其 THIRD_PARTY.md |
 | `tests/` | 真实 ULLBC、规则预期与非法输入回归测试 |
 
-Charon 已扩展借用信息导出，AST 版本为 **0.1.228**。旧 `.ullbc` 需要重新提取：
+Charon 导出的借用信息随 AST 一起保存。升级 Charon 的 AST 版本后，旧 `.ullbc` 需要重新提取：
 
 ```sh
 bash ullbc-pcg/scripts/regenerate-fixtures.sh

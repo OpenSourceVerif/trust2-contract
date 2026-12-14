@@ -262,6 +262,7 @@ pub fn build(crate_: &TranslatedCrate) -> NameMap {
         let FunSpecs {
             preconditions,
             postconditions,
+            ..
         } = &func_decl.specs;
         FuncDeclNames {
             item_ident,

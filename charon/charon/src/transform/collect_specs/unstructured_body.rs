@@ -29,6 +29,8 @@ pub struct PendingSpecClosure {
 /// Pending host-level specifications associated with a translated `FunDecl`.
 #[derive(Debug, Clone, Default)]
 pub struct PendingFunSpecs {
+    /// Whether the host function has a trusted contract.
+    pub trusted: bool,
     /// Preconditions in MIR entry execution order.
     pub preconditions: Vec<PendingSpecClosure>,
     /// Postconditions in MIR entry execution order.
@@ -499,6 +501,7 @@ impl Transform {
 
         let mut pending = ctx.pending_specs.remove(&func_decl.def_id);
         if let Some(pending) = &mut pending {
+            func_decl.specs.trusted = pending.trusted;
             for pre in mem::take(&mut pending.preconditions) {
                 let spec_closure = self.build_spec_closure(
                     ctx,
