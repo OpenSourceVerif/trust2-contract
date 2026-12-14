@@ -104,8 +104,11 @@ lifetime projection、按需展开和旧值依赖，已删除这一路径。
 `CallAbstraction` 按上游 `visitor/function_call.rs` 连接参数与结果的生命周期投影，并记录被调函数和调用点。
 这条边表达函数签名允许的资源依赖，具体借用来源仍由函数实现决定。返回值无生命周期投影时，相应的输出边集为空。
 沿用 MIR-PCG 的 `edges_to_analyze`，调用和运行时断言仅向正常后继传播状态，原 ULLBC 的异常后继编号保存在 `blocks[].unwind`。
-rustc 会省略通过共享引用解引用建立的部分借用。求解器保留其借用边与程序点，将这些位置列在 `unindexed_shared_reborrows`，
-图上用 `shared reborrow` 标记。其他来源的借用缺少编译器记录时，输入校验会失败。
+rustc 会省略通过共享引用解引用建立的部分借用。求解器将这些操作建模为共享引用的生命周期投影复制，
+通过 `BorrowFlow` 保留来源关系，并将程序点列在 `unindexed_shared_reborrows`。其他来源的借用缺少编译器记录时，输入校验会失败。
+
+`ContractAssert` 的闭包捕获作为逻辑读取参与活跃性和权限获取，不执行捕获表达式中的运行时 move。
+断言出边上的汇合动作插入独立边块，保证在断言之后执行。
 
 多个引用实参到引用返回值的一般调用摘要、需要跨迭代汇总的借用图、含引用的聚合、索引与两阶段借用仍需相应规则。
 遇到输入语义超出范围时报 `Unsupported`，无法取得所需能力时报 `CapabilityUnavailable`。
