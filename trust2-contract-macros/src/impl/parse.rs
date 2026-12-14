@@ -1,4 +1,4 @@
-use proc_macro2::{Group, Ident, Spacing, TokenStream, TokenTree};
+use proc_macro2::{Delimiter, Group, Ident, Spacing, TokenStream, TokenTree};
 use quote::quote;
 
 /// Tracks preceding punctuation so member accesses (`x.implies`) and path segments (`a::implies`)
@@ -27,7 +27,8 @@ pub fn replace_keywords(
 ) -> TokenStream {
     let mut new_tokens = TokenStream::new();
     let mut prev = PrevPunct::None;
-    for token in old_tokens {
+    let mut tokens = old_tokens.into_iter().peekable();
+    while let Some(token) = tokens.next() {
         match token {
             TokenTree::Group(group) => {
                 prev = PrevPunct::None;
@@ -42,6 +43,18 @@ pub fn replace_keywords(
             {
                 prev = PrevPunct::None;
                 new_tokens.extend(quote! { ::#crate_name_ident::internal::#ident });
+                // Capture a shared borrow of the parameter, even under a quantifier.
+                // Only handle free calls here, never object.old(p) or module::old(p).
+                if ident == "old"
+                    && let Some(TokenTree::Group(group)) = tokens.peek()
+                    && group.delimiter() == Delimiter::Parenthesis
+                {
+                    let arg = replace_keywords(group.stream(), keywords, crate_name_ident);
+                    let mut borrowed = Group::new(Delimiter::Parenthesis, quote! { &(#arg) });
+                    borrowed.set_span(group.span());
+                    new_tokens.extend([TokenTree::Group(borrowed)]);
+                    tokens.next();
+                }
             }
             TokenTree::Punct(ref punct) => {
                 prev = match punct.as_char() {
@@ -88,7 +101,7 @@ mod tests {
         };
         let crate_name_ident = crate_name_ident();
         let expect = quote! {
-            *y == *::#crate_name_ident::internal::old(x)
+            *y == *::#crate_name_ident::internal::old(&(x))
         };
         let result = replace_keywords(expr, POSTCONDITION_KEYWORDS, &crate_name_ident);
         assert_eq!(
@@ -105,8 +118,8 @@ mod tests {
         };
         let expect = quote! {
             ::#crate_name_ident::internal::implies(flag, {
-                [::#crate_name_ident::internal::old(x), ::#crate_name_ident::internal::old(y)][0]
-                    == ::#crate_name_ident::internal::old((x + y))
+                [::#crate_name_ident::internal::old(&(x)), ::#crate_name_ident::internal::old(&(y))][0]
+                    == ::#crate_name_ident::internal::old(&((x + y)))
             })
         };
         let result = replace_keywords(expr, &["implies", "old"], &crate_name_ident);
@@ -123,6 +136,8 @@ mod tests {
             (
                 x.implies(y),
                 x.old,
+                x.old(p),
+                module::old(p),
                 foo::implies(a, b),
                 ::#crate_name_ident::internal::implies(a, b),
                 S { flag: implies(a, b) },
@@ -133,10 +148,12 @@ mod tests {
             (
                 x.implies(y),
                 x.old,
+                x.old(p),
+                module::old(p),
                 foo::implies(a, b),
                 ::#crate_name_ident::internal::implies(a, b),
                 S { flag: ::#crate_name_ident::internal::implies(a, b) },
-                0..::#crate_name_ident::internal::old(n),
+                0..::#crate_name_ident::internal::old(&(n)),
             )
         };
         let once = replace_keywords(expr, &["implies", "old"], &crate_name_ident);
