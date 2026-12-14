@@ -1,16 +1,43 @@
 use proc_macro2::{Group, Ident, Spacing, TokenStream, TokenTree};
 use quote::quote;
-use syn::{Expr, Token, parse_quote, punctuated::Punctuated};
+use syn::{Error, Expr, Pat, Result, Token, punctuated::Punctuated};
 
 pub type Conditions = Punctuated<Expr, Token![;]>;
 
-/// Form a conjunction in source order, without evaluating a later condition after a false one.
-pub fn conjoin(first: Expr, rest: impl ExactSizeIterator<Item = Expr>) -> Expr {
-    if rest.len() == 0 {
-        first
-    } else {
-        parse_quote! { (#first) #(&& (#rest))* }
+/// Lower the clauses to a Boolean expression. A binding scopes over the rest of its
+/// list, and the right-hand side of `&&` keeps subsequent bindings short-circuited.
+pub fn lower_conditions(first: Expr, rest: impl DoubleEndedIterator<Item = Expr>) -> Result<Expr> {
+    let mut clauses = std::iter::once(first).chain(rest).rev().peekable();
+    let last = clauses.next().unwrap();
+    if let Expr::Let(binding) = last {
+        return Err(Error::new_spanned(
+            binding,
+            "expected a Boolean condition after the `let` binding",
+        ));
     }
+    if clauses.peek().is_none() {
+        return Ok(last);
+    }
+    let mut predicate = quote! { #last };
+    for clause in clauses {
+        predicate = match clause {
+            Expr::Let(binding) => {
+                if !matches!(
+                    binding.pat.as_ref(),
+                    Pat::Ident(pat)
+                        if pat.by_ref.is_none() && pat.mutability.is_none() && pat.subpat.is_none()
+                ) {
+                    return Err(Error::new_spanned(
+                        binding.pat,
+                        "expected an identifier in a condition-list `let` binding",
+                    ));
+                }
+                quote! { { #binding; #predicate } }
+            }
+            condition => quote! { (#condition) && (#predicate) },
+        };
+    }
+    syn::parse2(predicate)
 }
 
 /// Tracks preceding punctuation so member accesses (`x.implies`) and path segments (`a::implies`)
@@ -91,7 +118,23 @@ mod tests {
     use super::super::{POSTCONDITION_KEYWORDS, crate_name_ident};
     use super::*;
 
-    use syn::{Expr, parse2 as parse};
+    use syn::{Expr, parse::Parser, parse2 as parse};
+
+    #[test]
+    fn condition_bindings_scope_over_the_suffix_and_respect_short_circuiting() {
+        let clauses = Conditions::parse_terminated
+            .parse2(quote! { d != 0; let q = n / d; q > 0; let q = q - 1; q < n; })
+            .unwrap();
+        let mut clauses = clauses.into_iter();
+        let actual = lower_conditions(clauses.next().unwrap(), clauses).unwrap();
+        let expected: Expr = syn::parse_quote! {
+            (d != 0) && ({
+                let q = n / d;
+                (q > 0) && ({ let q = q - 1; q < n })
+            })
+        };
+        assert_eq!(actual, expected);
+    }
 
     #[test]
     fn test_old() {
