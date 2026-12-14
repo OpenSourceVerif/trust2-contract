@@ -1002,7 +1002,11 @@ impl<'a> ReconstructCtx<'a> {
         }
     }
 
-    fn translate_terminator(&mut self, terminator: &src::Terminator) -> tgt::Block {
+    fn translate_terminator(
+        &mut self,
+        terminator: &src::Terminator,
+        at_loop_head: bool,
+    ) -> tgt::Block {
         let src_span = terminator.span;
 
         match &terminator.kind {
@@ -1161,7 +1165,13 @@ impl<'a> ReconstructCtx<'a> {
             } => tgt::Statement::new(
                 src_span,
                 tgt::StatementKind::ContractAssert {
-                    kind: *kind,
+                    // A source loop without a CFG back edge has only the entry obligation.
+                    kind: match kind {
+                        tgt::ContractAssertKind::LoopInvariant if !at_loop_head => {
+                            tgt::ContractAssertKind::Assert
+                        }
+                        kind => *kind,
+                    },
                     spec_closure_id: *spec_closure_id,
                 },
             )
@@ -1195,7 +1205,17 @@ impl<'a> ReconstructCtx<'a> {
             .map(|st| self.translate_statement(st))
             .collect_vec();
         // Translate the terminator.
-        let terminator = self.translate_terminator(&block.terminator);
+        let at_loop_head = self.cfg.block_data[block_id].is_loop_header
+            && block.statements.iter().all(|statement| {
+                matches!(
+                    statement.kind,
+                    src::StatementKind::StorageLive(_)
+                        | src::StatementKind::StorageDead(_)
+                        | src::StatementKind::PlaceMention(_)
+                        | src::StatementKind::Nop
+                )
+            });
+        let terminator = self.translate_terminator(&block.terminator, at_loop_head);
         // Prepend the statements to the terminator.
         if let Some(st) = tgt::Block::from_seq(statements) {
             st.merge(terminator)

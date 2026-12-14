@@ -1809,6 +1809,7 @@ let pp_contract_assert_kind (fmt : Format.formatter)
   match kind with
   | CAssert -> pp_string fmt "contract_assert"
   | CAssume -> pp_string fmt "contract_assume"
+  | LoopInvariant -> pp_string fmt "loop_invariant"
 
 let pp_quant_kind (fmt : Format.formatter) (kind : quant_kind) : unit =
   match kind with

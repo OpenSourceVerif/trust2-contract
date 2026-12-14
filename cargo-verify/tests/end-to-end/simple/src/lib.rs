@@ -16,3 +16,19 @@ pub fn strict_sub(a: u32, b: u32) -> u32 {
 pub fn square(x: u8) -> u8 {
     x * x
 }
+
+#[precondition(x <= 10)]
+#[allow(
+    clippy::never_loop,
+    reason = "exercise the invariant at the head of an acyclic loop"
+)]
+pub fn check_loop_head(x: u32) -> u32 {
+    let value = x;
+    loop_invariant! {
+        [value == x; value <= 10;]
+        loop {
+            break;
+        }
+    }
+    value
+}

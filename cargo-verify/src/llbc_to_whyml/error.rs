@@ -24,6 +24,7 @@ pub enum Error {
     InlineAsm,
     CopyNonOverlappingInSpec,
     LoopInSpec,
+    LoopInvariantPosition,
     NestedSpec,
     VariadicFunc,
 }
@@ -59,6 +60,7 @@ impl Display for Error {
                 write!(f, "`CopyNonOverlapping` statement in specification")
             }
             Error::LoopInSpec => write!(f, "loop in specification"),
+            Error::LoopInvariantPosition => write!(f, "loop invariant outside the loop head"),
             Error::NestedSpec => write!(f, "nested specification"),
             Error::VariadicFunc => write!(f, "variadic function"),
         }

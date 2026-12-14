@@ -25,6 +25,16 @@ pub fn contract_assume(_expr: TokenStream) -> TokenStream {
     TokenStream::new()
 }
 
+/// Attaches a list of Boolean invariants to a `while` or `loop` expression.
+#[proc_macro]
+pub fn loop_invariant(input: TokenStream) -> TokenStream {
+    let AnnotatedLoop {
+        conditions: _,
+        loop_expr,
+    } = syn::parse_macro_input!(input as AnnotatedLoop);
+    quote::quote!(#loop_expr).into()
+}
+
 #[proc_macro]
 pub fn forall(_expr: TokenStream) -> TokenStream {
     TokenStream::new()
