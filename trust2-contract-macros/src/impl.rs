@@ -150,6 +150,16 @@ pub fn exists(expr: TokenStream) -> TokenStream {
     }
 }
 
+pub fn each(expr: TokenStream) -> TokenStream {
+    let parse::Each {
+        var,
+        ty,
+        guard,
+        body,
+    } = parse_macro_input!(expr as parse::Each);
+    forall(quote! { |#var: #ty| !(#guard) || (#body) })
+}
+
 fn crate_name_ident() -> Ident {
     Ident::new(&CRATE_NAME, Span::mixed_site())
 }
@@ -230,6 +240,13 @@ mod tests {
             parse::<ItemFn>(expect).unwrap(),
             parse::<ItemFn>(result).unwrap(),
         );
+    }
+
+    #[test]
+    fn test_each() {
+        let result = each(quote! { i: u32 in 0..n; i < n });
+        let expect = forall(quote! { |i: u32| !((0) <= i && i < (n)) || (i < n) });
+        assert_eq!(parse::<Expr>(result).unwrap(), parse::<Expr>(expect).unwrap());
     }
 
     #[test]

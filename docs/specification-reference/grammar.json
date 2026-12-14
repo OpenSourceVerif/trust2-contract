@@ -52,7 +52,7 @@
     "chapter": "expressions.md"
   },
   "Quantifier": {
-    "definition": "(\"forall\" | \"exists\") \"!\" \"(\" QuantifierPredicate \")\"",
+    "definition": "(\"forall\" | \"exists\") \"!\" \"(\" QuantifierPredicate \")\"\n| \"each\" \"!\" \"(\" IDENTIFIER \":\" Type EachDomain \";\" Condition \")\"",
     "chapter": "quantifiers.md"
   },
   "QuantifierPredicate": {
@@ -74,5 +74,9 @@
   "Assumption": {
     "definition": "\"contract_assume\" \"!\" \"(\" Condition \")\" \";\"",
     "chapter": "assumptions.md"
+  },
+  "EachDomain": {
+    "definition": "\";\" Condition | \"in\" Expr \"..\" Expr | \"in\" Expr \"..=\" Expr",
+    "chapter": "quantifiers.md"
   }
 }

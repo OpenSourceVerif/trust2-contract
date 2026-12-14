@@ -17,3 +17,10 @@ pub fn strict_sub(a: u32, b: u32) -> u32 {
 pub fn square(x: u8) -> u8 {
     x * x
 }
+
+#[postcondition(|r| each!(i: u8; i < n; i < r))]
+#[postcondition(|r| each!(i: u8 in 0..n; i < r))]
+#[postcondition(|r| each!(i: u8 in 0..=n; i <= r))]
+pub fn each_bound(n: u8) -> u8 {
+    n
+}
