@@ -3,6 +3,38 @@ use charon_lib::{ast::*, ullbc_ast as u};
 mod util;
 
 #[test]
+fn promoted_and_inline_constants_do_not_use_host_borrowck_facts() -> anyhow::Result<()> {
+    let krate = util::translate_rust_text(
+        "pub fn test(mut x: i32) -> i32 { let r = &mut x; *r = *(&10); assert_eq!(*r, 10); *r = const { 11 }; x }",
+        &[
+            "--ullbc",
+            "--export-borrowck",
+            "--mir",
+            "promoted",
+            "--sysroot",
+            "default",
+        ],
+    )?;
+    let facts = krate.borrowck.as_ref().unwrap();
+    for info in &facts.bodies {
+        let decl = &krate.fun_decls[info.function_id];
+        assert!(
+            decl.item_meta
+                .name
+                .name
+                .iter()
+                .all(|elem| !matches!(elem, PathElem::Ident(name, _) if name.contains("promoted")))
+        );
+        if info.unsupported.is_none() {
+            let body = decl.body.as_unstructured().unwrap();
+            assert_eq!(info.body_fingerprint, borrowck_body_fingerprint(body));
+        }
+    }
+    assert!(facts.bodies.iter().any(|info| !info.loans.is_empty()));
+    Ok(())
+}
+
+#[test]
 fn compiler_facts_follow_the_exported_cfg_and_survive_serialization() -> anyhow::Result<()> {
     let krate = util::translate_rust_text(
         "pub fn test() -> i32 { let mut x = loop { break 0; }; let r = &mut x; loop { *r = 1; break; } x }",

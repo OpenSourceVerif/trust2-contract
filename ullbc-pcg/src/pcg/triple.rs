@@ -75,7 +75,9 @@ impl TripleWalker {
                 pre: C::Return,
                 post: Some(C::Capability(Place::Local(LocalId::ZERO), K::Write)),
             }),
-            Operation::Nop | Operation::Inspect(_) | Operation::Goto => None,
+            Operation::Nop | Operation::Inspect(_) | Operation::SpecRead(_) | Operation::Goto => {
+                None
+            }
         };
         result.main_triples.extend(triple);
         result

@@ -26,7 +26,7 @@ use std::{
 /// Environment variable specifying the directory where `charon-driver` writes pipeline traces.
 pub const CHARON_TRACE_DIR: &str = "CHARON_TRACE_DIR";
 
-/// 1-based line and 0-based display column in a source file.
+/// 1-based line and 0-based Unicode scalar column in a source file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TraceLoc {
     /// 1-based line number.

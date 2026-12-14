@@ -18,7 +18,8 @@ Rust + 契约宏
 构建前端静态资源：
 
 ```sh
-cd pipeline-viz/web && npm run typecheck && npm run build
+cd pipeline-viz/web && pnpm install --frozen-lockfile
+pnpm run typecheck && pnpm run test && pnpm run build
 ```
 
 启动本地可视化服务（默认监听 `http://127.0.0.1:5190`）：
@@ -26,6 +27,10 @@ cd pipeline-viz/web && npm run typecheck && npm run build
 ```sh
 cargo run -p pipeline-viz -- serve --port 5190
 ```
+
+每个服务进程使用独立临时目录保存编辑源码和 Cargo 编译产物，退出时自动清理。
+每次提取使用唯一指纹，保证重启服务或重复运行包预设时重新生成 trace。
+编译、宏展开和证明子进程各有 120 秒执行期限；超时会结束子进程组并返回错误，后续请求可以继续执行。
 
 命令行直接导出单文件或工作区包的强类型 `PipelineRun` JSON：
 

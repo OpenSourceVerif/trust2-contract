@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
 import { CompilerDiag, PipelineRun, TraceSpan } from "../types/pipeline";
-import { isProofComplete, spanContainsLine } from "../utils/span";
+import { isProofComplete, sameFile, spanContainsLine } from "../utils/span";
 import Tooltip from "./Tooltip";
 
 interface SourceWorkbenchProps {
@@ -59,7 +59,7 @@ export default function SourceWorkbench({
       if (v.status === "verified" || v.status === "unproved") {
         for (const fn of v.functions) {
           for (const sub of fn.subgoals) {
-            if (!sub.span) continue;
+            if (!sub.span || !sameFile(sub.span.file, "src/lib.rs")) continue;
             const line = sub.span.beg.line;
             const entry = map.get(line) ?? {
               proved: 0,
@@ -188,7 +188,7 @@ export default function SourceWorkbench({
                       vcBadge?.firstSpan ?? {
                         file: "src/lib.rs",
                         beg: { line: lineNo, col: 0 },
-                        end: { line: lineNo, col: Math.max(1, ln.length) },
+                        end: { line: lineNo + 1, col: 0 },
                       }
                     )
                   }

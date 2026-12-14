@@ -32,6 +32,7 @@ use std::{
     },
     time::Instant,
 };
+use utils::process::CommandOutput;
 
 #[derive(Parser)]
 struct CharonOptsParser {
@@ -90,6 +91,8 @@ pub struct PipelineRunner {
     charon_driver: PathBuf,
     sandbox_lock: Mutex<()>,
     run_counter: AtomicU64,
+    /// Process-specific artifact directory, removed when the runner exits.
+    build_dir: tempfile::TempDir,
 }
 
 impl PipelineRunner {
@@ -114,6 +117,7 @@ impl PipelineRunner {
             charon_driver,
             sandbox_lock: Mutex::new(()),
             run_counter: AtomicU64::new(1),
+            build_dir: tempfile::tempdir()?,
         })
     }
 
@@ -180,11 +184,7 @@ impl PipelineRunner {
             expanded_rust,
         };
 
-        if !expand_ok
-            && expand_diags
-                .iter()
-                .any(|d| matches!(d.level, DiagLevel::Error))
-        {
+        if !expand_ok {
             return Ok(PipelineRun {
                 total_duration_ms: total_start.elapsed().as_millis() as u64,
                 source: StageOutcome::Failed {
@@ -505,7 +505,7 @@ impl PipelineRunner {
     }
 
     fn prepare_inline_sandbox(&self, code: &str) -> Result<PathBuf> {
-        let sandbox_dir = self.repo_root.join("target/pipeline-viz/sandbox");
+        let sandbox_dir = self.build_dir.path().join("sandbox");
         let src_dir = sandbox_dir.join("src");
         fs::create_dir_all(&src_dir)?;
 
@@ -550,21 +550,47 @@ impl PipelineRunner {
         cmd.args(feature_args);
         cmd.args(["--", "-Zunpretty=expanded"]);
         cmd.current_dir(crate_dir);
+        cmd.env("CARGO_TARGET_DIR", self.build_dir.path());
 
-        let Ok(out) = cmd.output() else {
-            return (None, Vec::new(), true);
+        let out = match cmd.output_with_timeout(std::time::Duration::from_secs(120)) {
+            Ok(out) => out,
+            Err(error) => {
+                return (
+                    None,
+                    vec![CompilerDiag {
+                        level: DiagLevel::Error,
+                        code: None,
+                        message: error.to_string().into(),
+                        span: None,
+                        label: None,
+                        rendered: error.to_string().into(),
+                    }],
+                    false,
+                );
+            }
         };
         let stdout_text = String::from_utf8_lossy(&out.stdout);
         let mut diags = Vec::new();
         let mut expanded_lines = Vec::new();
         for line in stdout_text.lines() {
-            if line.trim_start().starts_with('{') {
+            if serde_json::from_str::<CargoArtifactMsg>(line).is_ok() {
                 if let Some(diag) = parse_cargo_json_diag(line, crate_dir) {
                     diags.push(diag);
                 }
             } else {
                 expanded_lines.push(line);
             }
+        }
+        if !out.status.success() && !diags.iter().any(|d| matches!(d.level, DiagLevel::Error)) {
+            let message = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+            diags.push(CompilerDiag {
+                level: DiagLevel::Error,
+                code: None,
+                message: message.clone().into(),
+                span: None,
+                label: None,
+                rendered: message.into(),
+            });
         }
         let expanded = expanded_lines.join("\n");
         let expanded_opt = (!expanded.trim().is_empty()).then(|| expanded.into_boxed_str());
@@ -613,7 +639,14 @@ impl PipelineRunner {
         cmd.env("RUSTC_WRAPPER", &self.charon_driver);
         cmd.env(
             "RUSTC_WORKSPACE_WRAPPER",
-            format!("charon-dont-cache-this-viz-{nonce}"),
+            format!(
+                "charon-dont-cache-this-viz-{}-{nonce}",
+                self.build_dir
+                    .path()
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+            ),
         );
         cmd.env("CHARON_USING_CARGO", "1");
         cmd.env_remove("CARGO_PRIMARY_PACKAGE");
@@ -621,7 +654,7 @@ impl PipelineRunner {
         cmd.env(CHARON_TRACE_DIR, trace_dir);
 
         let out = cmd
-            .output()
+            .output_with_timeout(std::time::Duration::from_secs(120))
             .context("failed to execute cargo with charon-driver")?;
         let mut diags = Vec::new();
         for line in String::from_utf8_lossy(&out.stdout).lines() {
@@ -637,7 +670,7 @@ impl PipelineRunner {
 fn query_host_triple(channel: &str) -> Result<String> {
     let out = Command::new("rustup")
         .args(["run", channel, "rustc", "-vV"])
-        .output()
+        .output_with_timeout(std::time::Duration::from_secs(120))
         .context("failed to invoke `rustup run <channel> rustc -vV`")?;
     if !out.status.success() {
         bail!("`rustc -vV` failed for toolchain {channel}");
@@ -678,7 +711,7 @@ fn resolve_or_build_charon_driver(repo_root: &Path, channel: &str) -> Result<Pat
         }
         cmd.current_dir(repo_root);
         let out = cmd
-            .output()
+            .output_with_timeout(std::time::Duration::from_secs(120))
             .context("failed to invoke cargo to build charon-driver")?;
         if !out.status.success() {
             let stderr = String::from_utf8_lossy(&out.stderr);

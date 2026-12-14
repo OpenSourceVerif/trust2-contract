@@ -120,10 +120,15 @@ fn pcg_roadmap_alignment_end_to_end() {
         .find(|a| a.kind == "expand" && a.edge_to_block.is_some())
         .expect("expected incoming join-edge Expand(p) anchor on choose_write");
 
-    let placed_in_else = cw_pcg.anchored_llbc.iter().any(|node| match node {
-        LlbcStmtNode::If { else_body, .. } => contains_anchor(else_body, join_expand.anchor_id),
-        _ => false,
-    });
+    let placed_in_else = cw_pcg
+        .anchored_llbc
+        .as_ref()
+        .expect("anchor reconstruction")
+        .iter()
+        .any(|node| match node {
+            LlbcStmtNode::If { else_body, .. } => contains_anchor(else_body, join_expand.anchor_id),
+            _ => false,
+        });
     assert!(
         placed_in_else,
         "join-edge Expand(p) anchor [{}] must reconstruct inside structured LLBC `if-else` branch",
@@ -179,7 +184,111 @@ fn pcg_roadmap_alignment_end_to_end() {
         "early NLL borrow expiry before contract_assert! must synthesize a Resolve anchor"
     );
     assert!(
-        contains_spec_op(&ta_pcg.anchored_llbc),
+        contains_spec_op(
+            ta_pcg
+                .anchored_llbc
+                .as_ref()
+                .expect("anchor reconstruction")
+        ),
         "inline contract_assert! SpecOp must be preserved inside anchored structured LLBC"
     );
+}
+
+#[test]
+fn ordinary_inputs_survive_tracing_and_reference_reads() {
+    let runner = PipelineRunner::new(workspace_root()).unwrap();
+    for code in [
+        "use trust2_contract::prelude::*; /* 中文 */ #[postcondition(|r| r == x)] pub fn f(x: i32) -> i32 { x }",
+        "pub fn f(mut x: i32) -> i32 { let r = &mut x; *r = *(&10); x }",
+        "use trust2_contract::prelude::*; pub fn f(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32, h: i32) { contract_assert!(h == 0); }",
+        "pub fn f(r: &mut i32) { let _x = *r; *r = 7; }",
+        "pub fn f(b: &mut bool) { *b = !*b; }",
+        "pub fn f(x: i32) -> i32 { let mut r = &x; r = &*r; *r }",
+        "use trust2_contract::prelude::*; pub fn f(x: i32) { let r = &x; contract_assert!(*r == x); }",
+    ] {
+        let run = runner
+            .execute(&CompileTarget::InlineSource { code: code.into() })
+            .unwrap();
+        assert!(
+            matches!(run.mir, StageOutcome::Ready { .. }),
+            "{code}: {:?}",
+            run.mir
+        );
+        assert!(
+            matches!(run.llbc, StageOutcome::Ready { .. }),
+            "{code}: {:?}",
+            run.llbc
+        );
+        if code.contains("中文") {
+            let StageOutcome::Ready {
+                data: pipeline_viz::model::VerifyStage::Verified { functions, .. },
+                ..
+            } = &run.verify
+            else {
+                panic!("verification failed: {:?}", run.verify);
+            };
+            let spans: Vec<_> = functions
+                .iter()
+                .flat_map(|f| f.vc.subgoals.iter())
+                .filter_map(|s| s.span.as_ref())
+                .collect();
+            assert!(!spans.is_empty());
+            for span in spans {
+                assert_eq!(span.file.as_ref(), "src/lib.rs");
+                assert!(span.beg.col < code.chars().count() as u32);
+            }
+        }
+        if !code.contains("&10") {
+            let StageOutcome::Ready { data, .. } = &run.pcg else {
+                panic!("{code}: {:?}", run.pcg)
+            };
+            let function = data
+                .functions
+                .iter()
+                .find(|f| match f {
+                    PcgFunctionOutcome::Analyzed { short_name, .. }
+                    | PcgFunctionOutcome::Unsupported { short_name, .. } => {
+                        short_name.as_ref() == "f"
+                    }
+                })
+                .unwrap();
+            assert!(
+                matches!(function, PcgFunctionOutcome::Analyzed { .. }),
+                "{code}: {function:?}"
+            );
+        }
+        if code.contains("contract_assert!") {
+            let StageOutcome::Ready { data, .. } = run.source else {
+                panic!("source failed")
+            };
+            let expanded = data.expanded_rust.unwrap();
+            assert_eq!(
+                expanded.chars().filter(|c| *c == '{').count(),
+                expanded.chars().filter(|c| *c == '}').count(),
+                "{expanded}"
+            );
+        }
+    }
+}
+
+#[test]
+fn package_traces_are_fresh_across_runner_restarts() {
+    for _ in 0..2 {
+        let runner = PipelineRunner::new(workspace_root()).unwrap();
+        let run = runner
+            .execute(&CompileTarget::WorkspacePackage {
+                manifest_path: "examples/readme/Cargo.toml".into(),
+            })
+            .unwrap();
+        assert!(
+            matches!(run.mir, StageOutcome::Ready { .. }),
+            "{:?}",
+            run.mir
+        );
+        assert!(
+            matches!(run.llbc, StageOutcome::Ready { .. }),
+            "{:?}",
+            run.llbc
+        );
+    }
 }

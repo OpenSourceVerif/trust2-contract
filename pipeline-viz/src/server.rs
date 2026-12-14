@@ -37,9 +37,11 @@ fn handle_connection(
     web_dist: &Path,
     port: u16,
 ) -> std::io::Result<()> {
+    stream.set_read_timeout(Some(std::time::Duration::from_secs(10)))?;
+    stream.set_write_timeout(Some(std::time::Duration::from_secs(10)))?;
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut req_line = String::new();
-    if reader.read_line(&mut req_line)? == 0 {
+    if read_header_line(&mut reader, &mut req_line)? == 0 {
         return Ok(());
     }
     let mut parts = req_line.split_whitespace();
@@ -56,12 +58,17 @@ fn handle_connection(
     let mut content_length: usize = 0;
     let mut host_ok = false;
     let mut origin_ok = true;
+    let mut json_body = false;
+    let mut header_bytes = req_line.len();
     let allowed_hosts = [format!("127.0.0.1:{port}"), format!("localhost:{port}")];
 
     loop {
         let mut header_line = String::new();
-        if reader.read_line(&mut header_line)? == 0 || header_line == "\r\n" || header_line == "\n"
-        {
+        header_bytes += read_header_line(&mut reader, &mut header_line)?;
+        if header_bytes > 32 * 1024 {
+            return write_response(&mut stream, 413, "text/plain", b"Headers too large");
+        }
+        if header_line.is_empty() || header_line == "\r\n" || header_line == "\n" {
             break;
         }
         if let Some((name, val)) = header_line.split_once(':') {
@@ -72,8 +79,17 @@ fn handle_connection(
                 host_ok = allowed_hosts.iter().any(|h| h == val);
             } else if name.eq_ignore_ascii_case("origin") {
                 origin_ok = allowed_hosts.iter().any(|h| val == format!("http://{h}"));
+            } else if name.eq_ignore_ascii_case("content-type") {
+                json_body = val
+                    .split(';')
+                    .next()
+                    .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("application/json"));
             }
         }
+    }
+
+    if method == "POST" && path == "/api/compile" && !json_body {
+        return write_response(&mut stream, 415, "text/plain", b"Expected application/json");
     }
 
     if !host_ok || !origin_ok {
@@ -138,6 +154,18 @@ fn handle_connection(
     }
 }
 
+/// Read a bounded HTTP header line without allocating for an unbounded peer input.
+fn read_header_line(reader: &mut impl BufRead, line: &mut String) -> std::io::Result<usize> {
+    let count = reader.take(8193).read_line(line)?;
+    if count > 8192 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "HTTP header line too long",
+        ));
+    }
+    Ok(count)
+}
+
 fn serve_static(stream: &mut TcpStream, web_dist: &Path, req_path: &str) -> std::io::Result<()> {
     let rel = req_path.trim_start_matches('/');
     let rel_path = if rel.is_empty() {
@@ -198,6 +226,7 @@ fn write_response(
         404 => "Not Found",
         405 => "Method Not Allowed",
         413 => "Payload Too Large",
+        415 => "Unsupported Media Type",
         _ => "Internal Server Error",
     };
     write!(

@@ -338,8 +338,9 @@ export default function PcgStageView({
                 <span className="tag tag-spec">ullbc_to_llbc</span>
               </div>
               <div className="ast-tree">
+                {activeFn.data.anchored_llbc === null && <div className="empty-state">Anchor reconstruction failed. Original LLBC is available in Stage 5.</div>}
                 <StmtTree
-                  nodes={activeFn.data.anchored_llbc}
+                  nodes={activeFn.data.anchored_llbc ?? []}
                   activeSpan={activeSpan}
                   onSelectSpan={onSelectSpan}
                   activeAnchorId={activeAnchorId}

@@ -57,22 +57,13 @@ impl<'tcx> ItemTransCtx<'tcx, '_> {
                 mir_level == MirLevel::Promoted,
                 "--export-borrowck requires --mir promoted"
             );
-            let is_const_like = matches!(
-                item_ref.def_id.kind,
-                hax::DefKind::Const { .. }
-                    | hax::DefKind::AnonConst
-                    | hax::DefKind::AssocConst { .. }
-                    | hax::DefKind::InlineConst
-                    | hax::DefKind::Static { .. }
-            );
             if matches!(self.item_id, Some(ItemId::Fun(_)))
                 && !self.monomorphize()
-                && !is_const_like
                 && let Some(local) = item_ref
                     .def_id
                     .as_real_def_id()
                     .and_then(|id| id.as_local())
-                && !tcx.is_const_fn(local.to_def_id())
+                && crate::borrowck::has_nll_body(tcx, local)
             {
                 let root = tcx.typeck_root_def_id(local.to_def_id()).expect_local();
                 if !self.t_ctx.borrowck_bodies.contains_key(&local) {

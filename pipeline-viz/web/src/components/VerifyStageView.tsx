@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
   LinkedFunctionVc,
   ProofNode,
@@ -76,7 +76,7 @@ export default function VerifyStageView({
     );
   }
 
-  const flatItems = useMemo(() => {
+  const flatItems = (() => {
     const items: { fn: LinkedFunctionVc; sub: VcSubgoal; key: string; proved: boolean }[] = [];
     for (const fn of data.functions) {
       for (const sub of fn.subgoals) {
@@ -91,9 +91,9 @@ export default function VerifyStageView({
       }
     }
     return items;
-  }, [data.functions, onlyStuck]);
+  })();
 
-  const activeItem = useMemo(() => {
+  const activeItem = (() => {
     if (flatItems.length === 0) return null;
     if (selectedKey) {
       const byKey = flatItems.find((it) => it.key === selectedKey);
@@ -108,7 +108,7 @@ export default function VerifyStageView({
       if (byFn) return byFn;
     }
     return flatItems.find((it) => !it.proved) ?? flatItems[0];
-  }, [flatItems, selectedKey, activeSpan, selectedFunId]);
+  })();
 
   const totalStuck = data.functions
     .flatMap((f) => f.subgoals)

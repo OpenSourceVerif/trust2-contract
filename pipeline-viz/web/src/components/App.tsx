@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { compilePipeline, fetchPresets } from "../api";
 import {
   CompileTarget,
@@ -65,20 +65,26 @@ export default function App() {
     setActiveAnchorId(null);
   }, []);
 
+  const requestSequence = useRef(0);
+
   const executeTarget = useCallback(
     async (target: CompileTarget, autoPickStage: boolean) => {
+      const sequence = ++requestSequence.current;
       setCompiling(true);
+      setRun(null);
       setRequestError(null);
       try {
         const result = await compilePipeline(target);
+        if (sequence !== requestSequence.current) return;
         setRun(result);
         if (autoPickStage) {
           setActiveStage(chooseInitialStage(result));
         }
       } catch (err) {
+        if (sequence !== requestSequence.current) return;
         setRequestError(err instanceof Error ? err.message : String(err));
       } finally {
-        setCompiling(false);
+        if (sequence === requestSequence.current) setCompiling(false);
       }
     },
     []

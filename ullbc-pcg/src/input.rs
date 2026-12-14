@@ -23,6 +23,8 @@ pub(crate) enum Operand {
 #[derive(Clone, Debug)]
 pub(crate) enum Rhs {
     Use(Operand),
+    /// Reborrowing a shared reference copies its lifetime projection; rustc creates no loan.
+    SharedReborrow(Operand),
     Borrow(BorrowKind, Place),
     Operands(Vec<Operand>),
     Call {
@@ -39,13 +41,18 @@ pub(crate) enum Operation {
     Nop,
     Goto,
     Inspect(Operand),
+    /// Logical captures are observations, including captures encoded as moves.
+    SpecRead(Vec<Operand>),
     Return,
 }
 impl Operation {
     pub fn operands(&self) -> &[Operand] {
         match self {
-            Self::Assign(_, Rhs::Use(op)) | Self::Inspect(op) => std::slice::from_ref(op),
-            Self::Assign(_, Rhs::Operands(ops) | Rhs::Call { arguments: ops, .. }) => ops,
+            Self::Assign(_, Rhs::Use(op) | Rhs::SharedReborrow(op)) | Self::Inspect(op) => {
+                std::slice::from_ref(op)
+            }
+            Self::Assign(_, Rhs::Operands(ops) | Rhs::Call { arguments: ops, .. })
+            | Self::SpecRead(ops) => ops,
             _ => &[],
         }
     }
@@ -182,7 +189,17 @@ fn statement(
                     {
                         return Err(unsupported("non-unit pointer metadata"));
                     }
-                    Rhs::Borrow(kind, x)
+                    if kind == BorrowKind::Shared
+                        && let Place::Deref(id) = x
+                        && matches!(
+                            local_ty(locals, id)?.kind(),
+                            TyKind::Ref(_, _, RefKind::Shared)
+                        )
+                    {
+                        Rhs::SharedReborrow(Operand::Copy(Place::Local(id)))
+                    } else {
+                        Rhs::Borrow(kind, x)
+                    }
                 }
                 Rvalue::Aggregate(AggregateKind::Adt(ty, None, None), fields)
                     if fields.is_empty()
@@ -367,8 +384,27 @@ pub(crate) fn lower(body: &u::ExprBody, krate: Option<&TranslatedCrate>) -> Resu
             statement_index: data.statements.len(),
         };
         let (op, mut successors) = match &data.terminator.kind {
-            u::TerminatorKind::Goto { target }
-            | u::TerminatorKind::ContractAssert { target, .. } => (Operation::Goto, vec![*target]),
+            u::TerminatorKind::Goto { target } => (Operation::Goto, vec![*target]),
+            u::TerminatorKind::ContractAssert {
+                target,
+                spec_closure_id,
+                ..
+            } => {
+                let krate = krate
+                    .ok_or_else(|| unsupported("specification captures require crate context"))?;
+                let closure = &krate.spec_closures[*spec_closure_id];
+                let captures = closure
+                    .captures
+                    .iter()
+                    .map(|capture| match capture {
+                        Rvalue::Use(a::Operand::Copy(place) | a::Operand::Move(place), _)
+                        | Rvalue::Ref { place, .. } => Ok(Operand::Copy(places.lower(place)?)),
+                        Rvalue::Use(a::Operand::Const(_), _) => Ok(Operand::Constant),
+                        _ => Err(unsupported("specification capture expression")),
+                    })
+                    .collect::<Result<Vec<_>, Error>>()?;
+                (Operation::SpecRead(captures), vec![*target])
+            }
             u::TerminatorKind::Return => (Operation::Return, vec![]),
             u::TerminatorKind::Abort(_) | u::TerminatorKind::UnwindResume => {
                 (Operation::Nop, vec![])

@@ -420,7 +420,7 @@ export interface PcgFunctionView {
   blocks: PcgBlockView[];
   anchors: PcgAnchorView[];
   annotated_ullbc: UllbcCfg;
-  anchored_llbc: LlbcStmtNode[];
+  anchored_llbc: LlbcStmtNode[] | null;
 }
 
 export type PcgFunctionOutcome =

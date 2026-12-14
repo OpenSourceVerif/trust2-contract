@@ -5,6 +5,16 @@ use rustc_middle::{mir, ty};
 use rustc_mir_dataflow::Analysis;
 use std::collections::{BTreeSet, HashMap};
 
+/// Whether a local definition has a runtime NLL body used by the adapter.
+pub(crate) fn has_nll_body(tcx: ty::TyCtxt<'_>, local: rustc_hir::def_id::LocalDefId) -> bool {
+    matches!(
+        tcx.def_kind(local),
+        rustc_hir::def::DefKind::Fn
+            | rustc_hir::def::DefKind::AssocFn
+            | rustc_hir::def::DefKind::Closure
+    ) && !tcx.is_const_fn(local.to_def_id())
+}
+
 /// The loan table stores the root local. Its full place is the typed operand at the
 /// reservation in the fingerprinted ULLBC body. Check every projection before
 /// publishing that link, including the distinction between a field and a dereference.
@@ -44,6 +54,14 @@ pub fn erase_regions<'tcx>(tcx: ty::TyCtxt<'tcx>, mut body: mir::Body<'tcx>) -> 
         }
         fn visit_region(&mut self, value: &mut ty::Region<'tcx>, _: mir::Location) {
             *value = self.0.lifetimes.re_erased;
+        }
+        fn visit_args(&mut self, args: &mut ty::GenericArgsRef<'tcx>, _: mir::Location) {
+            *args = self.0.erase_and_anonymize_regions(*args);
+        }
+        fn visit_const_operand(&mut self, operand: &mut mir::ConstOperand<'tcx>, _: mir::Location) {
+            // The default MIR visitor skips unevaluated const arguments and the
+            // type carried by Const::Ty. Both can contain NLL inference regions.
+            operand.const_ = self.0.erase_and_anonymize_regions(operand.const_);
         }
     }
     Erase(tcx).visit_body(&mut body);

@@ -3,6 +3,7 @@
 use super::{FunctionVc, ProofNode, VcSubgoal};
 use charon_lib::trace::{TraceLoc, TraceSpan};
 use std::{collections::HashMap, ffi::OsStr, fs, path::Path, process::Command};
+use utils::process::CommandOutput;
 use utils::why3find_proof::ProofCertificate;
 
 /// Escapes a WhyML identifier using Why3's task filename convention (`'` -> `qt`).
@@ -65,7 +66,7 @@ pub(super) fn extract_crate_vcs<'a>(
                 "-a".as_ref(),
                 "split_vc".as_ref(),
             ])
-            .output()
+            .output_with_timeout(std::time::Duration::from_secs(120))
             .is_ok_and(|out| out.status.success());
 
     let mut raw_tasks_by_prefix: HashMap<String, Vec<(u32, String)>> = HashMap::new();

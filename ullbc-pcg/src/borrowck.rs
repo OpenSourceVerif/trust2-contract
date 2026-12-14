@@ -89,20 +89,13 @@ impl<'a> BorrowContext<'a> {
                     block,
                     statement_index,
                 };
+                if matches!(op, Operation::Assign(_, Rhs::SharedReborrow(_))) {
+                    unindexed_shared_reborrows.push(location);
+                }
                 if matches!(op, Operation::Assign(_, Rhs::Borrow(..)))
                     && !loans.contains_key(&location)
                 {
-                    // rustc_borrowck::PlaceExt::ignore_borrow skips a dereference
-                    // of &T. The new borrow still depends on the old reference in
-                    // the PCG. Thread-local statics and raw pointers are rejected
-                    // by input::lower before reaching this point.
-                    if matches!(op, Operation::Assign(_, Rhs::Borrow(crate::BorrowKind::Shared, crate::Place::Deref(id)))
-                        if matches!(body.locals.locals[*id].ty.kind(), TyKind::Ref(_,_,RefKind::Shared)))
-                    {
-                        unindexed_shared_reborrows.push(location);
-                    } else {
-                        return Err(invalid("ULLBC borrow has no compiler loan").at(location));
-                    }
+                    return Err(invalid("ULLBC borrow has no compiler loan").at(location));
                 }
             }
         }

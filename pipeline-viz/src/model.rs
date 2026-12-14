@@ -573,7 +573,7 @@ pub struct PcgFunctionView {
     /// Normalized ULLBC CFG annotated with `pcg_anchors` on statements, terminators, and CFG edges.
     pub annotated_ullbc: UllbcCfg,
     /// Reconstructed structured LLBC body with `LlbcStmtNode::PcgAnchor` placed at exact structural sites.
-    pub anchored_llbc: Box<[LlbcStmtNode]>,
+    pub anchored_llbc: Option<Box<[LlbcStmtNode]>>,
 }
 
 /// Discriminated `ULLBC-PCG` outcome for one host function in the crate.

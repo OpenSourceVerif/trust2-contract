@@ -3,6 +3,7 @@ mod vc_extract;
 use anyhow::{Result, anyhow, bail};
 use charon_lib::{ast::TranslatedCrate, trace::TraceSpan};
 use serde::Serialize;
+use utils::process::CommandOutput;
 use utils::{
     why3find_proof::{ProofCertificate, ProofFile},
     yansi::STDERR_IS_TTY_AND_COLOR,
@@ -162,7 +163,7 @@ fn configure_why3find(
             provers.join(",").as_ref(),
         ])
         .args(why3find_config_args)
-        .output()?;
+        .output_with_timeout(std::time::Duration::from_secs(120))?;
     if !why3find_config_output.status.success() {
         io::stdout().write_all(&why3find_config_output.stdout)?;
         io::stderr().write_all(&why3find_config_output.stderr)?;
@@ -189,7 +190,7 @@ fn verify_crate_detailed(
             format!("{crate_name}.mlw").as_ref(),
         ])
         .args(why3find_prove_args)
-        .output()?;
+        .output_with_timeout(std::time::Duration::from_secs(120))?;
     let elapsed_secs = now.elapsed().as_secs_f64();
 
     let Some(proof_path) = proof_file_path(why3_out_dir, crate_name) else {

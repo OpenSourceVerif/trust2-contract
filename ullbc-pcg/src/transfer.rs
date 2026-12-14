@@ -622,30 +622,6 @@ impl<'a> State<'a> {
                 }
             }
         }
-        let read_leaves: Vec<_> = self
-            .graph
-            .capabilities
-            .iter()
-            .filter_map(|c| match c.place {
-                Place::Local(_) | Place::Field { .. }
-                    if c.capability == Capability::Read
-                        && self.graph.is_leaf(Node::Place(c.place))
-                        && !self.graph.expanded.contains(&c.place)
-                        && self.initialized(c.place) =>
-                {
-                    Some(c.place)
-                }
-                _ => None,
-            })
-            .collect();
-        for p in read_leaves {
-            self.set(
-                p,
-                Some(Capability::Exclusive),
-                CapabilityReason::RestoreUnblocked,
-                actions,
-            )?;
-        }
         loop {
             let edge = self
                 .graph
@@ -729,6 +705,30 @@ impl<'a> State<'a> {
                 | Edge::CallAbstraction { .. } => {}
             }
         }
+        let read_leaves: Vec<_> = self
+            .graph
+            .capabilities
+            .iter()
+            .filter_map(|c| match c.place {
+                Place::Local(_) | Place::Field { .. }
+                    if c.capability == Capability::Read
+                        && self.graph.is_leaf(Node::Place(c.place))
+                        && !self.graph.expanded.contains(&c.place)
+                        && self.initialized(c.place) =>
+                {
+                    Some(c.place)
+                }
+                _ => None,
+            })
+            .collect();
+        for p in read_leaves {
+            self.set(
+                p,
+                Some(Capability::Exclusive),
+                CapabilityReason::RestoreUnblocked,
+                actions,
+            )?;
+        }
         Ok(())
     }
     fn obtain(
@@ -754,15 +754,14 @@ impl<'a> State<'a> {
                 .any(|e| matches!(e, Edge::Deref { reference, .. } if *reference == id))
             {
                 let base = Place::Local(id);
-                self.emit(
-                    Action::Require {
-                        place: base,
-                        capability: if required == Capability::Read {
-                            Capability::Read
-                        } else {
-                            Capability::Exclusive
-                        },
+                self.obtain(
+                    base,
+                    if required == Capability::Read {
+                        Capability::Read
+                    } else {
+                        Capability::Exclusive
                     },
+                    snapshot,
                     actions,
                 )?;
                 let from = self.current_projection(id);
@@ -814,6 +813,25 @@ impl<'a> State<'a> {
                         actions,
                     )?;
                 }
+            }
+            // Reading through an exclusive reference may temporarily expose R.
+            // Upgrade its unblocked referent before a write in the same statement.
+            if required != Capability::Read
+                && self.graph.capability(place) == Some(Capability::Read)
+                && self.graph.is_leaf(Node::Place(place))
+            {
+                self.set(
+                    Place::Local(id),
+                    Some(Capability::ShallowExclusive),
+                    CapabilityReason::DerefExpansion,
+                    actions,
+                )?;
+                self.set(
+                    place,
+                    Some(Capability::Exclusive),
+                    CapabilityReason::RestoreUnblocked,
+                    actions,
+                )?;
             }
         } else {
             let id = place.local();
@@ -978,7 +996,8 @@ impl<'a> State<'a> {
                 let source = match op {
                     Operation::Assign(
                         _,
-                        Rhs::Use(Operand::Copy(Place::Local(id)) | Operand::Move(Place::Local(id))),
+                        Rhs::Use(Operand::Copy(Place::Local(id)) | Operand::Move(Place::Local(id)))
+                        | Rhs::SharedReborrow(Operand::Copy(Place::Local(id))),
                     ) => Some(*id),
                     Operation::Assign(_, Rhs::Call { result_source, .. }) => *result_source,
                     _ => None,
@@ -1034,6 +1053,7 @@ impl<'a> State<'a> {
                             )?;
                         }
                         Rhs::Use(_)
+                        | Rhs::SharedReborrow(_)
                         | Rhs::Call {
                             result_source: Some(_),
                             ..
@@ -1061,15 +1081,17 @@ impl<'a> State<'a> {
                                             from,
                                             to: self.current_projection(target),
                                         },
-                                        Rhs::Use(operand) => Edge::BorrowFlow {
-                                            from,
-                                            to: self.current_projection(target),
-                                            operand: if matches!(operand, Operand::Move(_)) {
-                                                OperandKind::Move
-                                            } else {
-                                                OperandKind::Copy
-                                            },
-                                        },
+                                        Rhs::Use(operand) | Rhs::SharedReborrow(operand) => {
+                                            Edge::BorrowFlow {
+                                                from,
+                                                to: self.current_projection(target),
+                                                operand: if matches!(operand, Operand::Move(_)) {
+                                                    OperandKind::Move
+                                                } else {
+                                                    OperandKind::Copy
+                                                },
+                                            }
+                                        }
                                         _ => unreachable!("reference assignment"),
                                     },
                                 },

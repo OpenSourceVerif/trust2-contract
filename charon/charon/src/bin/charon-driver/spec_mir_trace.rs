@@ -44,11 +44,11 @@ pub(crate) fn span_to_trace(tcx: TyCtxt<'_>, raw_span: Span) -> Option<TraceSpan
         file: filename,
         beg: TraceLoc {
             line: beg.line as u32,
-            col: beg.col_display as u32,
+            col: beg.col.0 as u32,
         },
         end: TraceLoc {
             line: end.line as u32,
-            col: end.col_display as u32,
+            col: end.col.0 as u32,
         },
     })
 }

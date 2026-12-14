@@ -7,7 +7,7 @@ export function spansOverlap(a: TraceSpan | null | undefined, b: TraceSpan | nul
   const aEnd = a.end.line * 100000 + a.end.col;
   const bStart = b.beg.line * 100000 + b.beg.col;
   const bEnd = b.end.line * 100000 + b.end.col;
-  return aStart <= bEnd && bStart <= aEnd;
+  return aStart < bEnd && bStart < aEnd;
 }
 
 export function spanContainsLine(span: TraceSpan | null | undefined, file: string, line: number): boolean {
@@ -19,7 +19,7 @@ export function sameFile(a: string, b: string): boolean {
   if (a === b) return true;
   const normA = a.replace(/^\.\//, "");
   const normB = b.replace(/^\.\//, "");
-  return normA === normB || normA.endsWith("/" + normB) || normB.endsWith("/" + normA);
+  return normA === normB;
 }
 
 export function formatSpanShort(span: TraceSpan | null | undefined): string {

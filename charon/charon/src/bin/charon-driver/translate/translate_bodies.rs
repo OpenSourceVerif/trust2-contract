@@ -706,8 +706,11 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
             .is_some_and(|local| self.i_ctx.t_ctx.spec_mir_bodies.contains_key(&local));
         if self.i_ctx.t_ctx.translated.options.export_borrowck
             && !is_spec_body
+            && mir_body.source.promoted.is_none()
+            && !self.i_ctx.monomorphize()
             && let Some(ItemId::Fun(function)) = self.i_ctx.item_id
             && let Some(local) = mir_body.source.def_id().as_local()
+            && crate::borrowck::has_nll_body(self.i_ctx.t_ctx.tcx, local)
             && let Some(facts) = self.i_ctx.t_ctx.borrowck_bodies.get(&local)
         {
             let info = crate::borrowck::adapt(
@@ -737,7 +740,9 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
     /// Registers specification closures extracted before `mir_borrowck` and translates their
     /// captured host places into ULLBC `Rvalue`s.
     fn translate_host_spec_sites(&mut self, mir_body: &mir::Body<'tcx>) -> Result<(), Error> {
-        if !matches!(mir_body.source.instance, ty::InstanceKind::Item(_)) {
+        if mir_body.source.promoted.is_some()
+            || !matches!(mir_body.source.instance, ty::InstanceKind::Item(_))
+        {
             return Ok(());
         }
         let Some(host_local_def_id) = mir_body.source.def_id().as_local() else {

@@ -202,18 +202,9 @@ impl<'a> Ctx<'a> {
             return Position::default();
         };
         let file_str = match &file.name {
-            FileName::Local(path) => {
-                let resolved = if path.is_relative()
-                    && let Ok(cwd) = std::env::current_dir()
-                    && cwd.join(path).is_file()
-                {
-                    cwd.join(path)
-                } else {
-                    path.clone()
-                };
-                resolved.to_string_lossy().replace('\\', "/")
+            FileName::Local(path) | FileName::Virtual(path) => {
+                path.to_string_lossy().replace('\\', "/")
             }
-            FileName::Virtual(path) => path.to_string_lossy().replace('\\', "/"),
             FileName::NotReal(name) => name.clone(),
         };
         let beg_line = span.data.beg.line as isize;

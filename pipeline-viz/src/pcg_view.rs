@@ -134,7 +134,9 @@ pub fn build_pcg_stage(
                     &fn_analysis.analysis,
                 );
                 annotated_ullbc.insert(fid, view.annotated_ullbc.clone());
-                anchored_llbc.insert(fid, view.anchored_llbc.clone());
+                if let Some(nodes) = &view.anchored_llbc {
+                    anchored_llbc.insert(fid, nodes.clone());
+                }
                 outcomes.push(PcgFunctionOutcome::Analyzed {
                     fun_id: fid,
                     name,
@@ -944,7 +946,11 @@ fn project_analyzed_function(
     // 4. Reconstruct structured LLBC with synthetic `Nop` markers via Charon's real `ullbc_to_llbc`.
     let anchored_llbc = reconstruct_anchored_llbc(krate, decl.def_id, &pending_anchors, &anchors);
     let mut placement_map: HashMap<u32, Vec<Box<str>>> = HashMap::new();
-    describe_llbc_placements(&anchored_llbc, "top-level", &mut placement_map);
+    describe_llbc_placements(
+        anchored_llbc.as_deref().unwrap_or_default(),
+        "top-level",
+        &mut placement_map,
+    );
     for anc in &mut anchors {
         if let Some(locs) = placement_map.remove(&anc.anchor_id) {
             anc.llbc_placements = locs.into_boxed_slice();
@@ -1011,7 +1017,7 @@ fn reconstruct_anchored_llbc(
     fun_id: FunDeclId,
     pending: &[PendingAnchor],
     anchors: &[PcgAnchorView],
-) -> Box<[LlbcStmtNode]> {
+) -> Option<Box<[LlbcStmtNode]>> {
     let run = panic::catch_unwind(AssertUnwindSafe(|| -> Option<Box<[LlbcStmtNode]>> {
         let mut temp_krate = krate.clone();
         // Disable borrowck audit during our visualization-only control-flow reconstruction.
@@ -1096,10 +1102,7 @@ fn reconstruct_anchored_llbc(
         ))
     }));
 
-    match run {
-        Ok(Some(nodes)) => nodes,
-        _ => Box::default(),
-    }
+    run.unwrap_or_default()
 }
 
 fn inject_anchor_nops_into_body(
@@ -1146,7 +1149,6 @@ fn inject_anchor_nops_into_body(
                 let is_direct_goto = matches!(
                     bb.terminator.kind,
                     u::TerminatorKind::Goto { target }
-                    | u::TerminatorKind::ContractAssert { target, .. }
                     if target.index() == to_block
                 );
                 if is_direct_goto {

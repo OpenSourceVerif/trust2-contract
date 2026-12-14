@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
   StageOutcome,
   TraceSpan,
@@ -92,16 +92,16 @@ export default function WhymlStageView({
   }
 
   const data = outcome.data;
-  const activeFn: WhymlFunctionView | null = useMemo(() => {
+  const activeFn: WhymlFunctionView | null = (() => {
     if (data.functions.length === 0) return null;
     if (selectedFunId !== null) {
       const found = data.functions.find((f) => f.fun_id === selectedFunId);
       if (found) return found;
     }
     return data.functions[0];
-  }, [data.functions, selectedFunId]);
+  })();
 
-  const mlwLines = useMemo(() => data.mlw_source.split("\n"), [data.mlw_source]);
+  const mlwLines = data.mlw_source.split("\n");
 
   return (
     <>
