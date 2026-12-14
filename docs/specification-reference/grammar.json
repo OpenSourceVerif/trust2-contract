@@ -1,6 +1,6 @@
 {
   "Specification": {
-    "definition": "FunctionContract | TypeInvariant | ContractStatement",
+    "definition": "FunctionContract | TypeInvariant | ContractStatement | LogicFunction",
     "chapter": "specifications.md"
   },
   "FunctionContract": {
@@ -74,5 +74,9 @@
   "Assumption": {
     "definition": "\"contract_assume\" \"!\" \"(\" Condition \")\" \";\"",
     "chapter": "assumptions.md"
+  },
+  "LogicFunction": {
+    "definition": "\"#\" \"[\" \"logic\" \"]\"",
+    "chapter": "expressions.md"
   }
 }

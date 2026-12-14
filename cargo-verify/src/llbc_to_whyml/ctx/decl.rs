@@ -11,8 +11,8 @@ use crate::llbc_to_whyml::{
 
 use charon_lib::{
     ast::{
-        Body, DeclarationGroup, FunDeclId, FunSpecs, GDeclarationGroup, GlobalDeclId, ItemSource,
-        LocalId, SpecClosure,
+        Attribute, Body, DeclarationGroup, FunDeclId, FunSpecs, GDeclarationGroup, GlobalDeclId,
+        ItemSource, LocalId, SpecClosure,
     },
     llbc_ast::ExprBody,
 };
@@ -223,10 +223,16 @@ impl<'a> Ctx<'a> {
                 }
                 Body::Error(..) => unreachable!(),
             };
+            let logic = func_decl
+                .item_meta
+                .attr_info
+                .attributes
+                .iter()
+                .any(|a| matches!(a, Attribute::Unknown(attr) if attr.path == "trust2::logic"));
             Ok(Some(FuncData(
                 translate_ident(names.item_ident.as_str().into()),
                 false,
-                RsKind::None,
+                if logic { RsKind::Func } else { RsKind::None },
                 params,
                 self_.translate_type(&func_sig.output)?,
                 WILDCARD.clone(),
