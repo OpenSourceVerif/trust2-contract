@@ -1,0 +1,40 @@
+name: Set up Rust builds
+description: Restore complete Cargo builds, including compiler drivers and test executables.
+inputs:
+  suite:
+    description: Independent Rust build cache namespace.
+    required: true
+  targets:
+    description: Cargo target directories to cache.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Set up Rust toolchain
+      uses: actions-rust-lang/setup-rust-toolchain@v1
+      with:
+        rustflags: ""
+        cache: false
+        # Charon's parallel Cargo tests build Miri sysroots. Install sources
+        # before they run, instead of racing rustup from separate processes.
+        components: rust-src
+    - name: Identify runner image
+      id: platform
+      shell: bash
+      run: echo "image=${ImageOS:-$RUNNER_OS}" >> "$GITHUB_OUTPUT"
+    # rust-cache deliberately prunes test and binary targets. These are expensive
+    # here: charon-driver is the compiler itself, not a small application wrapper.
+    # Cargo's checksum-freshness mode validates restored outputs against sources.
+    - name: Restore complete Rust builds
+      # Use a separate download directory from setup-verifier's @v4 reference:
+      # the runner expands local composite actions concurrently in parallel steps.
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          ${{ inputs.targets }}
+        key: rust-builds-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.platform.outputs.image }}-${{ inputs.suite }}-${{ hashFiles('rust-toolchain.toml', 'charon/charon/rust-toolchain', '**/Cargo.lock', '**/Cargo.toml', '.github/actions/setup-rust/action.yml', '.github/workflows/test.yml') }}-${{ github.sha }}
+        restore-keys: |
+          rust-builds-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.platform.outputs.image }}-${{ inputs.suite }}-${{ hashFiles('rust-toolchain.toml', 'charon/charon/rust-toolchain', '**/Cargo.lock', '**/Cargo.toml', '.github/actions/setup-rust/action.yml', '.github/workflows/test.yml') }}-
+          rust-builds-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.platform.outputs.image }}-${{ inputs.suite }}-

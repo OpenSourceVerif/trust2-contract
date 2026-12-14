@@ -2,65 +2,133 @@ name: Test
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
-    branches:
-      - main
+    branches: [main]
+  workflow_dispatch:
 
-env: 
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
   CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # Fresh checkouts change mtimes; compare contents before rebuilding cached crates.
+  CARGO_UNSTABLE_CHECKSUM_FRESHNESS: "true"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  # Known-panic snapshots must not inherit setup-rust-toolchain's backtraces.
+  RUST_BACKTRACE: "0"
 
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        VM:
-          - ubuntu-latest
-          - macos-latest
-
-    runs-on: ${{ matrix.VM }}
-
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Set up OCaml
-        uses: ocaml/setup-ocaml@v3
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v4
         with:
-          ocaml-compiler: "5.4.1"
-          opam-pin: false
-
-      - parallel:
-        - name: Set up Rust toolchain
-          uses: actions-rust-lang/setup-rust-toolchain@v1
-          with:
-            rustflags: ""
-
-        - name: Install Why3find
-          run: opam install . --deps-only --yes
-
-      - name: Run workspace tests
-        run: opam exec -- cargo test --workspace --all-features --verbose
-
-      - name: Run Charon tests
-        env:
-          IN_CI: "1"
-          # Known-panic snapshots include diagnostics without machine-specific backtraces.
-          RUST_BACKTRACE: "0"
-        run: opam exec -- cargo test --manifest-path charon/charon/Cargo.toml --locked
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
+          package_json_file: pipeline-viz/web/package.json
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
-
+          cache: pnpm
+          cache-dependency-path: pipeline-viz/web/pnpm-lock.yaml
       - name: Check visualization frontend
         run: |
-          corepack enable
-          corepack prepare pnpm@10.11.0 --activate
           pnpm --dir pipeline-viz/web install --frozen-lockfile
           pnpm --dir pipeline-viz/web run typecheck
           pnpm --dir pipeline-viz/web run test
           pnpm --dir pipeline-viz/web run build
+
+  workspace:
+    name: ${{ matrix.suite }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        suite: [workspace, pipeline]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - parallel:
+          - name: Set up Rust
+            uses: ./.github/actions/setup-rust
+            with:
+              suite: ${{ matrix.suite }}
+              targets: |
+                target
+                charon/charon/target
+          - name: Set up verification tools
+            uses: ./.github/actions/setup-verifier
+      - name: Run workspace tests
+        if: matrix.suite == 'workspace'
+        run: opam exec -- cargo test --locked --workspace --exclude pipeline-viz --all-features
+      - name: Run pipeline tests
+        if: matrix.suite == 'pipeline'
+        run: |
+          cargo build --locked -p cargo-verify --bin charon-driver
+          CHARON_DRIVER="$GITHUB_WORKSPACE/target/debug/charon-driver" \
+            opam exec -- cargo test --locked -p pipeline-viz --all-features
+
+  charon:
+    name: charon ${{ matrix.suite }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        suite: [ui, integration]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      IN_CI: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Rust
+        uses: ./.github/actions/setup-rust
+        with:
+          suite: charon-${{ matrix.suite }}
+          targets: charon/charon/target
+      - name: Run Charon UI tests
+        if: matrix.suite == 'ui'
+        run: cargo test --manifest-path charon/charon/Cargo.toml --locked --test ui
+      - name: Run Charon unit, integration, and documentation tests
+        if: matrix.suite == 'integration'
+        shell: bash
+        run: |
+          manifest=charon/charon/Cargo.toml
+          metadata=$(cargo metadata --manifest-path "$manifest" --locked --no-deps --format-version 1)
+          test_names=$(jq -r '.packages[] | select(.name == "charon") | .targets[] | select(.kind | index("test")) | select(.name != "ui") | .name' <<< "$metadata")
+          test_args=(--lib --bins)
+          while IFS= read -r test_name; do
+            test_args+=(--test "$test_name")
+          done <<< "$test_names"
+          cargo test --manifest-path "$manifest" --locked "${test_args[@]}"
+          cargo test --manifest-path "$manifest" --locked --doc
+
+  # Keep the existing required-check names while their work runs in parallel.
+  test:
+    name: test (${{ matrix.os }})
+    if: always()
+    needs: [workspace, charon, frontend]
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    # These gates only inspect job results; they must not queue for a Mac runner.
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require every test suite to pass
+        env:
+          WORKSPACE_RESULT: ${{ needs.workspace.result }}
+          CHARON_RESULT: ${{ needs.charon.result }}
+          FRONTEND_RESULT: ${{ needs.frontend.result }}
+        run: |
+          test "$WORKSPACE_RESULT" = success
+          test "$CHARON_RESULT" = success
+          test "$FRONTEND_RESULT" = success

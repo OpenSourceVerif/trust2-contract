@@ -1,0 +1,40 @@
+name: Set up verification tools
+description: Restore the locked OCaml/Why3find installation, or build and cache it once.
+runs:
+  using: composite
+  steps:
+    - name: Identify runner image
+      id: platform
+      shell: bash
+      run: echo "image=${ImageOS:-$RUNNER_OS}" >> "$GITHUB_OUTPUT"
+
+    - name: Restore verification tools
+      id: tools
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          ~/.opam
+          _opam
+        key: verifier-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.platform.outputs.image }}-${{ hashFiles('trust2-contract.opam', 'trust2-contract.opam.locked', '.github/actions/setup-verifier/action.yml') }}
+
+    - name: Set up OCaml
+      uses: ocaml/setup-ocaml@v3
+      with:
+        ocaml-compiler: "5.4.1"
+        opam-pin: false
+        # The cache above includes installed dependencies, not just the compiler.
+        cache: false
+
+    - name: Install locked verification tools
+      shell: bash
+      run: opam install . --deps-only --locked --yes
+
+    # Save before tests so a failing test cannot discard an expensive tool build.
+    - name: Cache verification tools
+      if: steps.tools.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          ~/.opam
+          _opam
+        key: ${{ steps.tools.outputs.cache-primary-key }}
