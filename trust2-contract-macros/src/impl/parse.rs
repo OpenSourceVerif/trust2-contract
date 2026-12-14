@@ -1,5 +1,17 @@
 use proc_macro2::{Group, Ident, Spacing, TokenStream, TokenTree};
 use quote::quote;
+use syn::{Expr, Token, parse_quote, punctuated::Punctuated};
+
+pub type Conditions = Punctuated<Expr, Token![;]>;
+
+/// Form a conjunction in source order, without evaluating a later condition after a false one.
+pub fn conjoin(first: Expr, rest: impl ExactSizeIterator<Item = Expr>) -> Expr {
+    if rest.len() == 0 {
+        first
+    } else {
+        parse_quote! { (#first) #(&& (#rest))* }
+    }
+}
 
 /// Tracks preceding punctuation so member accesses (`x.implies`) and path segments (`a::implies`)
 /// are never rewritten as free specification keywords.
