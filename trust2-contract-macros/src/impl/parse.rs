@@ -1,5 +1,50 @@
 use proc_macro2::{Group, Ident, Spacing, TokenStream, TokenTree};
 use quote::quote;
+use syn::{
+    Error, Expr, ExprRange, RangeLimits, Result, Token, Type,
+    parse::{Parse, ParseStream},
+    parse_quote,
+};
+
+/// The argument of `each!`: `i: T; guard; body`, or `i: T in lo..hi; body`.
+pub struct Each {
+    pub var: Ident,
+    pub ty: Type,
+    pub guard: Expr,
+    pub body: Expr,
+}
+
+impl Parse for Each {
+    fn parse(input: ParseStream) -> Result<Self> {
+        let var: Ident = input.parse()?;
+        input.parse::<Token![:]>()?;
+        let ty = input.parse()?;
+        let guard = if input.parse::<Option<Token![in]>>()?.is_some() {
+            let range: ExprRange = input.parse()?;
+            let (Some(lo), Some(hi)) = (&range.start, &range.end) else {
+                return Err(Error::new_spanned(
+                    &range,
+                    "the range of `each!` needs both bounds, as in `0..n`",
+                ));
+            };
+            match range.limits {
+                RangeLimits::HalfOpen(_) => parse_quote! { (#lo) <= #var && #var < (#hi) },
+                RangeLimits::Closed(_) => parse_quote! { (#lo) <= #var && #var <= (#hi) },
+            }
+        } else {
+            input.parse::<Token![;]>()?;
+            input.parse()?
+        };
+        input.parse::<Token![;]>()?;
+        let body = input.parse()?;
+        Ok(Self {
+            var,
+            ty,
+            guard,
+            body,
+        })
+    }
+}
 
 /// Tracks preceding punctuation so member accesses (`x.implies`) and path segments (`a::implies`)
 /// are never rewritten as free specification keywords.
@@ -80,6 +125,36 @@ mod tests {
     use super::*;
 
     use syn::{Expr, parse2 as parse};
+
+    #[test]
+    fn each_with_guard() {
+        let each: Each = parse(quote! { i: usize; i < n; a[i] > 0 }).unwrap();
+        assert_eq!(each.var, "i");
+        assert_eq!(each.guard, parse_quote! { i < n });
+        assert_eq!(each.body, parse_quote! { a[i] > 0 });
+    }
+
+    #[test]
+    fn each_with_range() {
+        let each: Each = parse(quote! { i: u32 in lo..hi; a }).unwrap();
+        assert_eq!(each.guard, parse_quote! { (lo) <= i && i < (hi) });
+        let each: Each = parse(quote! { i: u32 in 0..=9; a }).unwrap();
+        assert_eq!(each.guard, parse_quote! { (0) <= i && i <= (9) });
+    }
+
+    #[test]
+    fn each_rejects_malformed_arguments() {
+        for each in [
+            quote! { i: u32 in 0..; a },
+            quote! { i: u32 in ..9; a },
+            quote! { i: u32 in 0; a },
+            quote! { i; i < 9; a },
+            quote! { i: u32; a },
+            quote! { i: u32; i < 9; a; b },
+        ] {
+            assert!(parse::<Each>(each).is_err());
+        }
+    }
 
     #[test]
     fn test_old() {
