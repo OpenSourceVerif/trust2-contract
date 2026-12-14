@@ -16,6 +16,17 @@ The parameter name is arbitrary: `result` is not a keyword. Its type is the func
 
 Function parameters and method receivers are referenced from the surrounding scope. A captured reference does not by itself denote a snapshot of the data it points to. The intended pre-state notation and its implementation limits are described under [Old-state Expressions](old.md).
 
+## Semicolon-separated lists
+
+In `#[postcondition(|r| P; Q;)]`, all clauses share the return value binder `r`. The list has at least one clause and an optional trailing semicolon. Each clause is a Rust Boolean expression. Evaluation short-circuits in source order, as in `#[postcondition(|r| (P) && (Q))]`. Semicolons inside a block expression follow Rust's block rules.
+
+```rust,ignore
+#[postcondition(|r| r >= a; r >= b;)]
+pub fn max(a: u32, b: u32) -> u32 {
+    if a >= b { a } else { b }
+}
+```
+
 ## Example
 
 ```rust,ignore
