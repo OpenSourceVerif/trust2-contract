@@ -91,7 +91,18 @@ fn write_file(path: impl AsRef<Path>, whyml_file: &MlwFile) -> anyhow::Result<()
     let arena = Bump::new();
     let mut doc = Doc::new();
     mlw_printer::pp_mlw_file(None, &mut doc, &arena, whyml_file);
-    write!(file, "{}", doc.display(&FormattingOptions::default()))?;
+    let text = doc.display(&FormattingOptions::default()).to_string();
+    for line in text.split_inclusive('\n') {
+        // why3-ptree 0.3.0 prints an unnamed loop clause as `invariants {` on its own line.
+        // WhyML requires the singular keyword.
+        let clause = line.trim_start();
+        if let Some(rest) = clause.strip_prefix("invariants {") {
+            let indent = &line[..line.len() - clause.len()];
+            write!(file, "{indent}invariant {{{rest}")?;
+        } else {
+            file.write_all(line.as_bytes())?;
+        }
+    }
     Ok(())
 }
 

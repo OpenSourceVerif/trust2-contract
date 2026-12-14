@@ -669,6 +669,8 @@ pub enum ContractAssertKind {
     Assert,
     #[cfg_attr(feature = "charon_on_charon", charon::rename("CAssume"))]
     Assume,
+    /// An invariant at a source loop head. The closure observes the state before its guard.
+    LoopInvariant,
 }
 
 #[derive(

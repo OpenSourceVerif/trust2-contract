@@ -8,4 +8,4 @@ This page collects the core productions in one place. Follow nonterminal referen
 
 See [Lexical Rules](notations.md#notation) for the notation and [Logic Expressions](expressions.md#operators) for operator precedence. This index and the topic pages are generated from the same grammar definitions.
 
-{{#syntax Specification FunctionContract Precondition Postcondition ResultPredicate TypeInvariant ContractStatement Assertion Assumption Condition ConditionList Expr Arguments Field UnaryOp BinaryOp Quantifier QuantifierPredicate Implication OldExpression}}
+{{#syntax Specification FunctionContract Precondition Postcondition ResultPredicate TypeInvariant ContractStatement Assertion Assumption LoopInvariant Condition ConditionList Expr Arguments Field UnaryOp BinaryOp Quantifier QuantifierPredicate Implication OldExpression}}

@@ -33,8 +33,12 @@ impl<'a> Ctx<'a> {
     /// 把一个基本块翻译成表达式，其值是该块的返回值。
     /// 语句是逆序处理的：后一条语句产生的表达式作为前一条语句的「后续表达式」。
     pub(super) fn translate_block_to_expr(&mut self, block: &Block) -> Result<Expr> {
+        self.translate_statements_to_expr(&block.statements)
+    }
+
+    fn translate_statements_to_expr(&mut self, statements: &[Statement]) -> Result<Expr> {
         let mut expr = UNIT_EXPR.clone();
-        for stmt in block.statements.iter().rev() {
+        for stmt in statements.iter().rev() {
             expr = self.translate_statement_to_expr(stmt, expr)?;
         }
         Ok(expr)
@@ -287,17 +291,46 @@ impl<'a> Ctx<'a> {
             }
 
             let expr = self_.enter_loop(|self_| {
+                let statements = &block.statements;
+                let head = statements.iter().position(|stmt| {
+                    !matches!(
+                        stmt.kind,
+                        StatementKind::StorageLive(_)
+                            | StatementKind::StorageDead(_)
+                            | StatementKind::PlaceMention(_)
+                            | StatementKind::Nop
+                    )
+                });
+                let (invariants, body) = match head.and_then(|head| {
+                    let StatementKind::ContractAssert {
+                        kind: ContractAssertKind::LoopInvariant,
+                        spec_closure_id,
+                    } = statements[head].kind
+                    else {
+                        return None;
+                    };
+                    Some((spec_closure_id, &statements[head + 1..]))
+                }) {
+                    Some((id, body)) => {
+                        let invariant = self_.translate_spec_closure(
+                            &self_.crate_.spec_closures[id],
+                            &self_.name_map.spec_closure_names[id],
+                        )?;
+                        (vec![invariant].into_boxed_slice(), body)
+                    }
+                    None => (Box::default(), statements.as_slice()),
+                };
                 Ok(surround_exn(
                     break_exn_ident(self_.loop_depth),
                     ptree_helpers::expr(
                         Position::default(),
                         ExprDesc::While(
                             Box::new(TRUE_EXPR.clone()),
-                            Box::new([]),
+                            invariants,
                             Box::new([]),
                             Box::new(surround_exn(
                                 continue_exn_ident(self_.loop_depth),
-                                self_.translate_block_to_expr(block)?,
+                                self_.translate_statements_to_expr(body)?,
                             )),
                         ),
                     ),
@@ -318,6 +351,9 @@ impl<'a> Ctx<'a> {
                     match kind {
                         ContractAssertKind::Assert => AssertionKind::Assert,
                         ContractAssertKind::Assume => AssertionKind::Assume,
+                        ContractAssertKind::LoopInvariant => {
+                            return Err(Error::LoopInvariantPosition);
+                        }
                     },
                     self_.translate_spec_closure(
                         &self_.crate_.spec_closures[spec_closure_id],
