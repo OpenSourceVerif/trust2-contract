@@ -41,16 +41,3 @@ The frontend can extract this implication expression and retain it inside quanti
 **Logical implication translation (backend).** The example's `implies(x > 0, result >= x)` needs to generate the logical condition that `result >= x` holds whenever `x > 0`. Markers within quantifier bodies need the same treatment.
 
 Both arguments are currently evaluated, so `implies(i < a.len(), a[i] > 0)` cannot use its antecedent to guard indexing. Where short-circuit behavior is needed, write `i >= a.len() || a[i] > 0`; this remains subject to backend slice and index support. Whether `implies` itself should provide conditional evaluation remains open.
-
-## CN infix notation
-
-`==>` associates to the right. From strongest to weakest the operators are
-`&&`, `==>`, and `||`.
-
-```rust,ignore
-contract_assert!(x == 0 && y == 0 || x == y ==> y != 0 && x != 0);
-```
-
-This groups as `(x == 0 && y == 0) || ((x == y) ==> (y != 0 && x != 0))`.
-Write `(a || b) ==> c` for a disjunctive antecedent.
-The frontend expands `p ==> q` to the short-circuiting `!(p) || (q)`.
