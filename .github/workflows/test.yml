@@ -47,6 +47,8 @@ jobs:
       - name: Run Charon tests
         env:
           IN_CI: "1"
+          # Known-panic snapshots include diagnostics without machine-specific backtraces.
+          RUST_BACKTRACE: "0"
         run: opam exec -- cargo test --manifest-path charon/charon/Cargo.toml --locked
 
       - name: Set up Node
