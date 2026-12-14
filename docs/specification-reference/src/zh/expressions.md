@@ -4,7 +4,7 @@
 
 逻辑表达式构成契约、语句标注和类型不变式中的条件。它们使用 Rust 表达式，并扩展了量词、蕴含和旧状态标记。
 
-{{#syntax Condition Expr Arguments Field UnaryOp BinaryOp}}
+{{#syntax Condition Expr Arguments Field UnaryOp BinaryOp LogicFunction}}
 
 {{#rule contract.expression.intro}}
 
@@ -81,3 +81,23 @@ pub fn selected(x: u8, flag: bool) -> u8 {
 **切片条件（后端）。** 上例的 `i < values.len() && values[i] > 0` 可以提取，但验证还需要切片、长度、下标类型和索引操作的翻译，以便表达“索引有效且元素为正”。
 
 **规约中的函数调用（前后端，规则待明确）。** `#[precondition(positive(x))]` 这类普通调用可以进入 LLBC。当前前端也会接受调用一个修改全局状态、再返回 `bool` 的函数；`Fn + Copy` 约束本身并不排除这种副作用。哪些函数可以用于规约、如何约束其副作用，需要先明确，再由前端检查和后端逻辑表示共同落实。普通调用能够提取，还不足以保证它可作为逻辑条件完成验证。
+
+## 逻辑函数
+
+`#[logic]` 将一个 Rust 函数的定义用于规约。验证器证明返回值等于定义中的表达式，调用处可以使用这个等式。普通构建保留原函数。
+
+```rust,ignore
+use trust2_contract::prelude::*;
+
+#[logic]
+pub fn larger(a: i32, b: i32) -> i32 {
+    if a > b { a } else { b }
+}
+
+#[postcondition(|r| r == larger(x, y))]
+pub fn choose(x: i32, y: i32) -> i32 {
+    if x < y { y } else { x }
+}
+```
+
+参数和返回值可以是定宽整数、`bool` 或 `char`。函数体只包含一个由参数、字面量、比较、布尔运算、加减乘和 `if/else` 组成的表达式。禁止写入、读取外部状态和调用其他函数。整数运算仍需证明不会溢出。
