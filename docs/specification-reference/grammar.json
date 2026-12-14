@@ -60,7 +60,7 @@
     "chapter": "quantifiers.md"
   },
   "Implication": {
-    "definition": "\"implies\" \"(\" Condition \",\" Condition \",\"? \")\"",
+    "definition": "Condition \"==>\" Condition\n| \"implies\" \"(\" Condition \",\" Condition \",\"? \")\"",
     "chapter": "implication.md"
   },
   "OldExpression": {
