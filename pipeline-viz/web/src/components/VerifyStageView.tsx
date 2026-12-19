@@ -119,7 +119,7 @@ export default function VerifyStageView({
       <div className="pane-toolbar">
         <div className="pane-toolbar-group">
           <span className={`tag ${data.status === "verified" ? "tag-ok" : "tag-err"}`}>
-            {data.status === "verified" ? "Crate Verified" : `${totalStuck} Stuck Obligation(s)`}
+            {data.status === "verified" ? "Crate Verified" : "Crate Unproved"}
           </span>
           <span style={{ color: "var(--ink-secondary)", fontSize: 12 }}>
             Solver time: {(data.elapsed_secs * 1000).toFixed(0)}ms
@@ -148,7 +148,7 @@ export default function VerifyStageView({
 
       <div className="pane-scroll">
         {flatItems.length === 0 ? (
-          <div className="empty-state">No verification conditions generated.</div>
+          <div className="empty-state">No split VC details available.</div>
         ) : (
           <div className="vc-layout">
             <div className="vc-list">

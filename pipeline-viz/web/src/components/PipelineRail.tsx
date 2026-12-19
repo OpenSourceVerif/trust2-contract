@@ -233,8 +233,11 @@ export default function PipelineRail({
       const proved = allSubs.filter((s) => isProofComplete(s.status)).length;
       if (v.status === "unproved") {
         verifyDot = "unproved";
-        return `${proved}/${allSubs.length} VCs (${allSubs.length - proved} Stuck)`;
+        if (!allSubs.length) return "Unproved · no split VC details";
+        if (proved === allSubs.length) return "Unproved · incomplete VC details";
+        return `Unproved · ${allSubs.length - proved} of ${allSubs.length} VCs stuck`;
       }
+      if (!allSubs.length) return "Verified · no split VC details";
       return `Proved ${proved}/${allSubs.length} VCs`;
     }
     return run.verify.state === "failed" ? "Prover Error" : "Blocked";

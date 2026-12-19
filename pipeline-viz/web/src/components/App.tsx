@@ -274,6 +274,15 @@ export default function App() {
             mode={sourceMode}
             onModeChange={setSourceMode}
             onCodeChange={(next) => {
+              if (next === code) return;
+              // Pending results belong to the previous source revision.
+              ++requestSequence.current;
+              setCompiling(false);
+              setRun(null);
+              setRequestError(null);
+              setSelectedFunId(null);
+              setActiveSpan(null);
+              setActiveAnchorId(null);
               setCode(next);
               setPackageManifest(null);
             }}

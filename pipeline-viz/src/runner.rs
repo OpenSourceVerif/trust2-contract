@@ -636,6 +636,7 @@ impl PipelineRunner {
         ]);
         cmd.args(feature_args);
         cmd.current_dir(crate_dir);
+        cmd.env("CARGO_TARGET_DIR", self.build_dir.path());
         cmd.env("RUSTC_WRAPPER", &self.charon_driver);
         cmd.env(
             "RUSTC_WORKSPACE_WRAPPER",

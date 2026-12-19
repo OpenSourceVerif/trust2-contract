@@ -12,7 +12,9 @@ export function spansOverlap(a: TraceSpan | null | undefined, b: TraceSpan | nul
 
 export function spanContainsLine(span: TraceSpan | null | undefined, file: string, line: number): boolean {
   if (!span || !sameFile(span.file, file)) return false;
-  return line >= span.beg.line && line <= span.end.line;
+  if (line === span.beg.line) return true;
+  return line > span.beg.line &&
+    (line < span.end.line || (line === span.end.line && span.end.col > 0));
 }
 
 export function sameFile(a: string, b: string): boolean {
