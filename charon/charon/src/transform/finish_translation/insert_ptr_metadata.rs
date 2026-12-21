@@ -18,16 +18,8 @@ impl UllbcPass for Transform {
             .body
             .as_unstructured()
             .and_then(|b| crate::transform::borrowck::take(ctx, b));
-        let shape = decl.body.as_unstructured().map(|b| {
-            (
-                b.locals.locals.len(),
-                b.body
-                    .iter()
-                    .map(|b| b.statements.len())
-                    .collect::<Vec<_>>(),
-            )
-        });
-        decl.transform_ullbc_statements(ctx, |ctx, st: &mut Statement| {
+        decl.transform_ullbc_statements_in_blocks(ctx, |ctx, block, st: &mut Statement| {
+            let index = ctx.statements.len();
             st.dyn_visit_in_body_mut(|x: &mut Rvalue| {
                 if let Rvalue::Ref {
                     place,
@@ -43,6 +35,17 @@ impl UllbcPass for Transform {
                     *ptr_metadata = ctx.compute_place_metadata(place);
                 }
             });
+            if !ctx.ctx.in_spec_body && let Some(info) = facts.as_mut() {
+                // The generated statements only read metadata and write fresh
+                // scalar temporaries. Any loan is still created by the original
+                // borrow, after this prefix.
+                crate::transform::borrowck::insert(
+                    info,
+                    block,
+                    index,
+                    ctx.statements.len() - index,
+                );
+            }
         });
         if !ctx.in_spec_body
             && let Some(body) = decl.body.as_unstructured_mut()
@@ -77,15 +80,10 @@ impl UllbcPass for Transform {
             ctx.pending_specs.insert(decl.def_id, pending);
         }
         if let Some(body) = decl.body.as_unstructured() {
-            if shape
-                != Some((
-                    body.locals.locals.len(),
-                    body.body.iter().map(|b| b.statements.len()).collect(),
-                ))
-                && let Some(info) = facts.as_mut()
+            if let Some(info) = facts.as_mut()
+                && !info.mir_locals.is_empty()
             {
-                info.unsupported =
-                    Some("borrowck: pointer metadata expansion is not yet supported".into());
+                info.mir_locals.resize(body.locals.locals.len(), None);
             }
             crate::transform::borrowck::put(ctx, body, facts);
         }

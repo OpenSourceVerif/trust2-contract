@@ -35,7 +35,7 @@ impl TripleWalker {
         let mut result = Self::default();
         for operand in op.operands() {
             result.operand_triples.extend(match *operand {
-                Operand::Constant => None,
+                Operand::Constant | Operand::StringLiteral(_) => None,
                 Operand::Copy(p) => Some(Triple {
                     pre: C::Capability(p, K::Read),
                     post: None,
@@ -48,7 +48,7 @@ impl TripleWalker {
         }
         if let Operation::Assign(_, Rhs::Borrow(kind, p)) = op {
             result.operand_triples.push(match kind {
-                BorrowKind::Shared => Triple {
+                BorrowKind::Shared | BorrowKind::TwoPhaseMutable => Triple {
                     pre: C::Capability(*p, K::Read),
                     post: Some(C::Capability(*p, K::Read)),
                 },
@@ -56,9 +56,20 @@ impl TripleWalker {
                     pre: C::Capability(*p, K::Exclusive),
                     post: Some(C::RemoveCapability(*p)),
                 },
+                BorrowKind::FakeShallow => unreachable!("fake borrow has a separate rvalue"),
+            });
+        }
+        if let Operation::Assign(_, Rhs::RawAddress { place, mutable }) = op {
+            result.operand_triples.push(Triple {
+                pre: C::Capability(*place, if *mutable { K::Exclusive } else { K::Read }),
+                post: None,
             });
         }
         let triple = match *op {
+            Operation::ErasedRead(place) => Some(Triple {
+                pre: C::Capability(place, K::Read),
+                post: None,
+            }),
             Operation::Assign(p, _) => Some(Triple {
                 pre: C::Capability(p, K::Write),
                 post: Some(C::Capability(p, K::Exclusive)),
@@ -71,13 +82,21 @@ impl TripleWalker {
                 pre: C::AllocateOrDeallocate(id),
                 post: Some(C::Unalloc(id)),
             }),
+            Operation::Drop(p) => Some(Triple {
+                pre: C::Capability(p, K::Write),
+                post: None,
+            }),
+            Operation::SetDiscriminant(p) => Some(Triple {
+                pre: C::Capability(p, K::Exclusive),
+                post: None,
+            }),
             Operation::Return => Some(Triple {
                 pre: C::Return,
                 post: Some(C::Capability(Place::Local(LocalId::ZERO), K::Write)),
             }),
-            Operation::Nop | Operation::Inspect(_) | Operation::SpecRead(_) | Operation::Goto => {
-                None
-            }
+            // A mention uses the projected place for liveness, without reading
+            // its contents. MIR-PCG emits no capability triple for it.
+            Operation::SpecRead(_) | Operation::Mention(_) | Operation::Nop | Operation::Inspect(_) | Operation::Goto => None,
         };
         result.main_triples.extend(triple);
         result

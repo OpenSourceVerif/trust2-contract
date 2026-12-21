@@ -1401,12 +1401,14 @@ impl<C: AstFormatter> FmtWithCtx<C> for Place {
                         offset,
                         from_end: true,
                         ..
-                    } => write!(f, "{sub}[-{}]", offset.with_ctx(ctx)),
+                    } | ProjectionElem::ConstantIndex { offset, from_end: true, .. } =>
+                        write!(f, "{sub}[-{}]", offset.with_ctx(ctx)),
                     ProjectionElem::Index {
                         offset,
                         from_end: false,
                         ..
-                    } => write!(f, "{sub}[{}]", offset.with_ctx(ctx)),
+                    } | ProjectionElem::ConstantIndex { offset, from_end: false, .. } =>
+                        write!(f, "{sub}[{}]", offset.with_ctx(ctx)),
                     ProjectionElem::Subslice {
                         from,
                         to,

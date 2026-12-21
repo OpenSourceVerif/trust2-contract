@@ -13,6 +13,9 @@ Options:
       --export-borrowck
           Export NLL facts adapted through normal transformations to final ULLBC. Unsupported adaptations (including LLBC facts) are reported explicitly
 
+      --export-polonius
+          Include DatafrogOpt origin liveness, loan liveness and containment at every start/mid boundary of the matching borrow-checking MIR
+
       --precise-drops
           Whether to precisely translate drops and drop-related code. For this, we add explicit `Destruct` bounds to all generic parameters and set the MIR level to at least `elaborated`.
           

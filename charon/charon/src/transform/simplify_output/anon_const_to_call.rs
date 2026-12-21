@@ -8,14 +8,30 @@ pub struct Transform {
     anon_consts: HashMap<GlobalDeclId, FunDeclId>,
 }
 
+/// Keep the typed identity of promotions that can supply a PCG region flow.
+pub(super) fn preserves_promotion(decl: &GlobalDecl, export_borrowck: bool) -> bool {
+    let supported = match decl.ty.kind() {
+        TyKind::Ref(_, _, RefKind::Shared) => decl.generics.is_empty() || export_borrowck,
+        // A mutable promotion can denote a zero-length array, which has no
+        // mutable elements. Its reference still carries a compiler region.
+        TyKind::Ref(_, array, RefKind::Mut) => export_borrowck && array.is_empty_array(),
+        _ => false,
+    };
+    supported && matches!(decl.global_kind, GlobalKind::AnonConst)
+        && matches!(decl.item_meta.name.name.last(),
+            Some(PathElem::Ident(name, _)) if name == "{promoted_const}")
+}
+
 impl Transform {
     pub fn new(ctx: &mut TransformCtx) -> CowBox<dyn UllbcPass> {
         // Map each anon const id to its initializer.
+        let export_borrowck = ctx.translated.borrowck.is_some();
         let anon_consts = ctx
             .translated
             .global_decls
             .iter()
-            .filter(|gdecl| matches!(gdecl.global_kind, GlobalKind::AnonConst))
+            .filter(|gdecl| matches!(gdecl.global_kind, GlobalKind::AnonConst)
+                && !preserves_promotion(gdecl, export_borrowck))
             .filter_map(|gdecl| Some((gdecl.def_id, gdecl.init_fun_id()?)))
             .collect();
         CowBox::Owned(Box::new(Transform { anon_consts }))
@@ -80,6 +96,11 @@ impl UllbcPass for Transform {
         }
     }
     fn finalize(&self, ctx: &mut TransformCtx) {
+        // In raw-constant mode the calls were not created; the operands
+        // and their typed global identities remain in the translated body.
+        if ctx.options.raw_consts {
+            return;
+        }
         for gid in self.anon_consts.keys() {
             ctx.translated.global_decls.remove(*gid);
         }

@@ -1255,6 +1255,9 @@ let rec pp_projection_elem (env : fmt_env) (sub : string)
   | ProjIndex (off, from_end) ->
       let idx_pre = if from_end then "-" else "" in
       Format.fprintf fmt "%s[%s%s]" sub idx_pre (operand_to_string env off)
+  | ConstantIndex (off, _, from_end) ->
+      let idx_pre = if from_end then "-" else "" in
+      Format.fprintf fmt "%s[%s%s]" sub idx_pre (operand_to_string env off)
   | Subslice (from, to_, from_end) ->
       let to_ =
         if from_end then "-" ^ operand_to_string env to_

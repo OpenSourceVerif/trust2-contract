@@ -1,5 +1,6 @@
 use crate::ast::ItemRefMut;
 pub(crate) mod borrowck;
+pub use borrowck::insert as insert_borrowck_points;
 pub mod ctx;
 pub mod typecheck_and_unify;
 pub mod utils;
@@ -163,7 +164,7 @@ pub fn run_ullbc_passes(options: &CliOpts, ctx: &mut TransformCtx) {
         // Merge single-origin gotos into their parent. This drastically reduces the graph size
         // of the CFG.
         // This must be done early as some resugaring passes depend on it.
-        CowBox::Borrowed(&control_flow::merge_goto_chains::Transform),
+        CowBox::Borrowed(&control_flow::merge_goto_chains::Transform { preserve_checkpoints: false }),
         // Remove overflow/div-by-zero/bounds checks since they are already part of the
         // arithmetic/array operation in the semantics of (U)LLBC.
         // **WARNING**: this pass uses the fact that the dynamic checks introduced by Rustc use a
@@ -202,7 +203,7 @@ pub fn run_ullbc_passes(options: &CliOpts, ctx: &mut TransformCtx) {
         // Remove the locals which are never used.
         CowBox::Borrowed(&simplify_output::remove_unused_locals::Transform),
         // Another round.
-        CowBox::Borrowed(&control_flow::merge_goto_chains::Transform),
+        CowBox::Borrowed(&control_flow::merge_goto_chains::Transform { preserve_checkpoints: true }),
         // Filter the "dangling" blocks. Those might have been introduced by, for instance,
         // [`merge_goto_chains`].
         CowBox::Borrowed(&normalize::filter_unreachable_blocks::Transform),

@@ -191,7 +191,7 @@ fn take_stashed_spec_bodies<'tcx>(
 pub(crate) struct PreparedSpecMir<'tcx> {
     /// Pre-borrowck MIR bodies for all specification closures and `TypeInvariant` methods.
     pub spec_mir_bodies: FxHashMap<LocalDefId, &'tcx Body<'tcx>>,
-    /// Cached `BodyWithBorrowckFacts` computed while validating host specification anchors.
+    /// Borrowck facts captured early for closures in constants and for specification hosts.
     pub borrowck_bodies: FxHashMap<LocalDefId, BodyWithBorrowckFacts<'tcx>>,
     /// Extracted host specification sites per host body owner.
     pub host_sites: FxHashMap<LocalDefId, Vec<HostSpecSite>>,
@@ -1322,6 +1322,30 @@ pub(crate) fn prepare_crate_specs<'tcx>(
     tcx: TyCtxt<'tcx>,
     options: &CliOpts,
 ) -> Result<PreparedSpecMir<'tcx>, ()> {
+    let mut borrowck_bodies = FxHashMap::default();
+    if options.export_borrowck && !options.skip_borrowck {
+        // Evaluating constants during translation can steal the promoted MIR for
+        // closures in their initializers. Capture those typeck roots before
+        // any translation queries, so the original closure owns the facts.
+        let mut captured_roots = FxHashSet::default();
+        for closure in tcx
+            .hir_body_owners()
+            .filter(|&id| tcx.def_kind(id) == DefKind::Closure)
+        {
+            let root = tcx.typeck_root_def_id_local(closure);
+            if matches!(
+                tcx.def_kind(root),
+                DefKind::Static { .. }
+                    | DefKind::Const { .. }
+                    | DefKind::AssocConst { .. }
+                    | DefKind::AnonConst
+            ) && captured_roots.insert(root)
+                && let Ok(bodies) = crate::borrowck::capture_promoted_facts(tcx, root)
+            {
+                borrowck_bodies.extend(bodies);
+            }
+        }
+    }
     for def_id in tcx.hir_body_owners() {
         let def_kind = tcx.def_kind(def_id);
         if !matches!(def_kind, DefKind::AnonConst | DefKind::InlineConst) {
@@ -1344,8 +1368,6 @@ pub(crate) fn prepare_crate_specs<'tcx>(
         return Err(());
     }
 
-    let mut borrowck_bodies: FxHashMap<LocalDefId, BodyWithBorrowckFacts<'tcx>> =
-        FxHashMap::default();
     if !options.skip_borrowck {
         for (&host_def_id, sites) in &host_sites {
             let root = tcx

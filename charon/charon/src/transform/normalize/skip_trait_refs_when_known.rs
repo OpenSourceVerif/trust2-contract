@@ -105,6 +105,21 @@ fn normalize_method_call(
 pub struct Transform;
 impl UllbcPass for Transform {
     fn transform_item(&self, ctx: &mut TransformCtx, mut item: ItemRefMut<'_>) {
+        // This visitor only normalizes FnPtr designators and their generic
+        // arguments. It preserves every actual argument place, call destination,
+        // program point and branch. The borrowck coordinates therefore stay valid.
+        let facts = if let ItemRefMut::Fun(f) = &item {
+            f.body
+                .as_unstructured()
+                .and_then(|body| crate::transform::borrowck::take(ctx, body))
+        } else {
+            None
+        };
         let _ = item.drive_mut(&mut NormalizeFnPtr { ctx });
+        if let ItemRefMut::Fun(f) = item
+            && let Some(body) = f.body.as_unstructured()
+        {
+            crate::transform::borrowck::put(ctx, body, facts);
+        }
     }
 }

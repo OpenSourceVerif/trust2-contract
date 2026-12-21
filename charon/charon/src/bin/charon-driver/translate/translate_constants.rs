@@ -124,6 +124,19 @@ impl<'tcx, 'ctx> ItemTransCtx<'tcx, 'ctx> {
 
             hax::ConstantExprKind::Borrow(v) => {
                 let mut val = self.translate_constant_expr(span, v)?;
+                // Keep a byte string in its immutable storage. Materializing
+                // the bytes in a local would add a borrow absent from MIR.
+                if matches!(ty.kind(), TyKind::Ref(_, pointee, RefKind::Shared) if pointee == &val.ty)
+                    && let (TyKind::Array(element, len), ConstantExprKind::Array(fields)) = (val.ty.kind(), &val.kind)
+                    && matches!(element.kind(), TyKind::Literal(LiteralTy::UInt(UIntTy::U8)))
+                    && matches!(len.kind, ConstantExprKind::Literal(Literal::Scalar(ScalarValue::Unsigned(UIntTy::Usize, n))) if n == fields.len() as u128)
+                    && let Some(bytes) = fields.iter().map(|c| match c.kind {
+                        ConstantExprKind::Literal(Literal::Scalar(ScalarValue::Unsigned(UIntTy::U8, byte))) => u8::try_from(byte).ok(),
+                        _ => None,
+                    }).collect::<Option<Vec<_>>>()
+                {
+                    return Ok(ConstantExpr { kind: ConstantExprKind::Literal(Literal::ByteStr(bytes)), ty });
+                }
                 let metadata = match (v.contents.as_ref(), val.ty.kind()) {
                     (hax::ConstantExprKind::Array { fields }, TyKind::Slice(subty)) => {
                         let len = ConstantExpr::mk_usize(ScalarValue::Unsigned(
