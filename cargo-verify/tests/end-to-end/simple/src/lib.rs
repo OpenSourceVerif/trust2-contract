@@ -47,3 +47,13 @@ pub fn nonnegative_from_quantifier(x: i32) -> i32 {
     instantiate!(|i: i32| i != x || i >= 0; x);
     x
 }
+
+#[logic]
+pub fn larger(a: i32, b: i32) -> i32 {
+    if a > b { a } else { b }
+}
+
+#[postcondition(|r| r == larger(x, y))]
+pub fn choose(x: i32, y: i32) -> i32 {
+    if x < y { y } else { x }
+}

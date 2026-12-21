@@ -4,7 +4,7 @@
 
 Logic expressions form the conditions used in contracts, statement annotations, and type invariants. They use Rust expressions together with quantifiers, implication, and an old-state marker.
 
-{{#syntax Condition ConditionList Expr Arguments Field UnaryOp BinaryOp}}
+{{#syntax Condition ConditionList Expr Arguments Field UnaryOp BinaryOp LogicFunction}}
 
 {{#rule contract.expression.intro}}
 
@@ -81,3 +81,23 @@ Enum conditions can use `match`, as shown in the [type-invariant examples](invar
 **Slice conditions (backend).** The example's `i < values.len() && values[i] > 0` can be extracted. Verification still needs translation of slices, lengths, index types, and indexing to express that the index is valid and the element positive.
 
 **Calls within specifications (frontend and backend; rules remain open).** Ordinary calls such as `#[precondition(positive(x))]` can enter LLBC. The frontend also accepts a call to a function that modifies global state before returning `bool`; `Fn + Copy` alone does not exclude such side effects. Which functions are admissible and how their side effects are restricted need to be defined, then enforced through frontend checks and backend logical representations. Extracting an ordinary call is not enough to establish that it can be verified as a logical condition.
+
+## Logic functions
+
+`#[logic]` makes a Rust definition available in specifications. Verification proves that the return value equals the defining expression. Callers can use this equation. Ordinary builds keep the function.
+
+```rust,ignore
+use trust2_contract::prelude::*;
+
+#[logic]
+pub fn larger(a: i32, b: i32) -> i32 {
+    if a > b { a } else { b }
+}
+
+#[postcondition(|r| r == larger(x, y))]
+pub fn choose(x: i32, y: i32) -> i32 {
+    if x < y { y } else { x }
+}
+```
+
+Use fixed-width integers, `bool` or `char` for parameters and the return type. The body consists of one expression over parameters and literals, using comparisons, Boolean operators, addition, subtraction, multiplication and `if/else`. Writes, external state and function calls are rejected. Integer arithmetic still requires overflow proofs.

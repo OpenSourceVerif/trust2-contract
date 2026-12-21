@@ -1,6 +1,6 @@
 {
   "Specification": {
-    "definition": "FunctionContract | TypeInvariant | ContractStatement | Lemma",
+    "definition": "FunctionContract | TypeInvariant | ContractStatement | Lemma | LogicFunction",
     "chapter": "specifications.md"
   },
   "FunctionContract": {
@@ -98,5 +98,9 @@
   "Instantiation": {
     "definition": "\"instantiate\" \"!\" \"(\" QuantifierPredicate \";\" Expr \";\"? \")\" \";\"",
     "chapter": "statements.md"
+  },
+  "LogicFunction": {
+    "definition": "\"#\" \"[\" \"logic\" \"]\"",
+    "chapter": "expressions.md"
   }
 }
