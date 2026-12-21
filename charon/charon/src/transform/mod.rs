@@ -1,5 +1,6 @@
 use crate::ast::ItemRefMut;
 pub(crate) mod borrowck;
+pub use borrowck::insert as insert_borrowck_points;
 pub mod ctx;
 pub mod typecheck_and_unify;
 pub mod utils;
@@ -87,10 +88,14 @@ use crate::options::CliOpts;
 
 /// Run transformation passes on the crate before outputting it.
 pub fn run_transformation_passes(options: &CliOpts, ctx: &mut TransformCtx) {
+    run_ullbc_passes(options, ctx);
+    finish_transformation_passes(options, ctx);
+}
+
+/// Stop with a normalized CFG, before structured or shared finalization passes.
+pub fn run_ullbc_passes(options: &CliOpts, ctx: &mut TransformCtx) {
     // Passes that apply to the whole crate at once, typically those that change item signatures.
     let global = |x| Pass::NonBody(CowBox::Borrowed(x));
-    // Passes that apply to bodies but work on either kind.
-    let mixed_body = |x| Pass::NonBody(CowBox::Borrowed(x));
 
     ctx.run_pass(Pass::NonBody(PrintCtxPass::new(
         options.print_original_ullbc,
@@ -103,6 +108,13 @@ pub fn run_transformation_passes(options: &CliOpts, ctx: &mut TransformCtx) {
         global(&simplify_output::duplicate_defaulted_methods::Transform),
         // Compute short names. We do it early to make pretty-printed output more legible in traces.
         global(&add_missing_info::compute_short_names::Transform),
+    ]);
+
+    if ctx.snapshots.enabled {
+        ctx.snapshots.initial_ullbc = Some(ctx.translated.clone());
+    }
+
+    ctx.run_passes([
         // Check that translation emitted consistent types, and unify body lifetimes (best-effort).
         global(&typecheck_and_unify::Check::PostTranslation),
         // Filter the trait impls that were marked invisible since we couldn't filter them out
@@ -152,7 +164,7 @@ pub fn run_transformation_passes(options: &CliOpts, ctx: &mut TransformCtx) {
         // Merge single-origin gotos into their parent. This drastically reduces the graph size
         // of the CFG.
         // This must be done early as some resugaring passes depend on it.
-        CowBox::Borrowed(&control_flow::merge_goto_chains::Transform),
+        CowBox::Borrowed(&control_flow::merge_goto_chains::Transform { preserve_checkpoints: false }),
         // Remove overflow/div-by-zero/bounds checks since they are already part of the
         // arithmetic/array operation in the semantics of (U)LLBC.
         // **WARNING**: this pass uses the fact that the dynamic checks introduced by Rustc use a
@@ -191,7 +203,7 @@ pub fn run_transformation_passes(options: &CliOpts, ctx: &mut TransformCtx) {
         // Remove the locals which are never used.
         CowBox::Borrowed(&simplify_output::remove_unused_locals::Transform),
         // Another round.
-        CowBox::Borrowed(&control_flow::merge_goto_chains::Transform),
+        CowBox::Borrowed(&control_flow::merge_goto_chains::Transform { preserve_checkpoints: true }),
         // Filter the "dangling" blocks. Those might have been introduced by, for instance,
         // [`merge_goto_chains`].
         CowBox::Borrowed(&normalize::filter_unreachable_blocks::Transform),
@@ -199,7 +211,22 @@ pub fn run_transformation_passes(options: &CliOpts, ctx: &mut TransformCtx) {
         CowBox::Borrowed(&simplify_output::update_block_indices::Transform),
     ]));
     ctx.run_pass(pass);
+    if let Some(facts) = &mut ctx.translated.borrowck {
+        facts.stage = crate::ast::PRE_STRUCTURE_BORROWCK_STAGE.into();
+    }
+    if ctx.snapshots.enabled {
+        let mut snapshot_translated = ctx.translated.clone();
+        std::mem::swap(&mut ctx.translated, &mut snapshot_translated);
+        collect_specs::non_body::Transform.transform_ctx(ctx);
+        std::mem::swap(&mut ctx.translated, &mut snapshot_translated);
+        ctx.snapshots.final_ullbc = Some(snapshot_translated);
+    }
+}
 
+/// Continue normal Charon output from the pre-reconstruction CFG.
+pub fn finish_transformation_passes(options: &CliOpts, ctx: &mut TransformCtx) {
+    let global = |x| Pass::NonBody(CowBox::Borrowed(x));
+    let mixed_body = |x| Pass::NonBody(CowBox::Borrowed(x));
     if !options.ullbc {
         // If we're reconstructing control-flow, print the ullbc here.
         ctx.run_pass(Pass::NonBody(PrintCtxPass::new(
@@ -265,6 +292,10 @@ pub fn run_transformation_passes(options: &CliOpts, ctx: &mut TransformCtx) {
         mixed_body(&simplify_output::unbind_item_vars::Check),
     ]);
 
+    if let Some(facts) = &mut ctx.translated.borrowck {
+        // Preserve the existing serialized contract; LLBC bodies carry an unsupported reason.
+        facts.stage = crate::ast::FINAL_ULLBC_BORROWCK_STAGE.into();
+    }
     if options.ullbc {
         // If we're not reconstructing control-flow, print the ullbc after finalizing passes.
         ctx.run_pass(Pass::NonBody(PrintCtxPass::new(

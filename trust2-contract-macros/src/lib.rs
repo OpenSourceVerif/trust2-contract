@@ -5,3 +5,37 @@ include!("lib-dummy.rs");
 
 #[cfg(feature = "verify")]
 include!("lib-impl.rs");
+
+mod ghost;
+
+use proc_macro2::{Ident, Span};
+use std::sync::LazyLock;
+
+fn crate_name_ident() -> Ident {
+    Ident::new(&CRATE_NAME, Span::mixed_site())
+}
+
+#[cfg(not(test))]
+static CRATE_NAME: LazyLock<String> = {
+    use proc_macro_crate::FoundCrate;
+
+    LazyLock::new(|| match proc_macro_crate::crate_name("trust2-contract") {
+        Ok(FoundCrate::Name(name)) => name,
+        Ok(_) => "trust2_contract".into(),
+        Err(_) => unreachable!(),
+    })
+};
+
+#[cfg(test)]
+static CRATE_NAME: LazyLock<String> = LazyLock::new(|| "trust2_contract".into());
+
+/// Declares erased scalar contract parameters and an optional ghost result.
+#[proc_macro_attribute]
+pub fn ghost(
+    attr: proc_macro::TokenStream,
+    item: proc_macro::TokenStream,
+) -> proc_macro::TokenStream {
+    ghost::expand(attr.into(), item.into())
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}

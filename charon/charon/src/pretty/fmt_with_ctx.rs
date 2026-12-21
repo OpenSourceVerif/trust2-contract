@@ -1401,12 +1401,14 @@ impl<C: AstFormatter> FmtWithCtx<C> for Place {
                         offset,
                         from_end: true,
                         ..
-                    } => write!(f, "{sub}[-{}]", offset.with_ctx(ctx)),
+                    } | ProjectionElem::ConstantIndex { offset, from_end: true, .. } =>
+                        write!(f, "{sub}[-{}]", offset.with_ctx(ctx)),
                     ProjectionElem::Index {
                         offset,
                         from_end: false,
                         ..
-                    } => write!(f, "{sub}[{}]", offset.with_ctx(ctx)),
+                    } | ProjectionElem::ConstantIndex { offset, from_end: false, .. } =>
+                        write!(f, "{sub}[{}]", offset.with_ctx(ctx)),
                     ProjectionElem::Subslice {
                         from,
                         to,
@@ -1864,6 +1866,7 @@ impl SpecClosure {
         kind: &str,
         first_line_indent: bool,
     ) -> fmt::Result {
+        let host_ctx = ctx;
         let locals = self.body.locals();
         let ctx = &ctx.set_locals(locals);
         let tab = ctx.indent();
@@ -1879,7 +1882,7 @@ impl SpecClosure {
                 "{tab1}{}: {} = {},",
                 local_id.with_ctx(ctx1),
                 locals[local_id].ty.with_ctx(ctx1),
-                rvalue.with_ctx(ctx1),
+                rvalue.with_ctx(host_ctx),
             )?;
         }
         write!(

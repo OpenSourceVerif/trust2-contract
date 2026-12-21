@@ -3,9 +3,28 @@ name = "ullbc-pcg"
 version = "0.1.0"
 edition = "2024"
 publish = false
+default-run = "ullbc-pcg"
 description = "Independent place capability analysis of Charon ULLBC"
 
 [dependencies]
+rustc-hash = "=2.1.3"
+union-find = "=0.4.3"
 charon = { path = "../charon/charon", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+charon-driver-bin-interface = { path = "../charon-driver-bin-interface", optional = true }
+
+[features]
+driver = ["dep:charon-driver-bin-interface"]
+
+[[bin]]
+name = "ullbc-pcg-driver"
+path = "src/bin/ullbc-pcg-driver.rs"
+required-features = ["driver"]
+
+[dev-dependencies]
+tempfile = "3"
+
+[[example]]
+name = "audit-driver"
+required-features = ["driver"]

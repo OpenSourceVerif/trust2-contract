@@ -42,3 +42,24 @@ pub fn forall(expr: TokenStream) -> TokenStream {
 pub fn exists(expr: TokenStream) -> TokenStream {
     r#impl::exists(expr.into()).into()
 }
+
+#[proc_macro]
+pub fn each(expr: TokenStream) -> TokenStream {
+    r#impl::each(expr.into()).into()
+}
+
+/// Declare a checked proof obligation with a premise and a conclusion.
+#[proc_macro]
+pub fn lemma(input: TokenStream) -> TokenStream {
+    r#impl::lemma::declare(input.into())
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+/// Apply a lemma at this program point, proving its premise.
+#[proc_macro]
+pub fn apply(input: TokenStream) -> TokenStream {
+    r#impl::lemma::apply(input.into())
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}

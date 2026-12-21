@@ -1,16 +1,16 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use std::collections::{BTreeMap, HashMap};
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct ProofFile<'a> {
     pub profile: Value,
     #[serde(borrow)]
     pub proofs: HashMap<&'a str, BTreeMap<&'a str, ProofCertificate<'a>>>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum ProofCertificate<'a> {
     Stuck,

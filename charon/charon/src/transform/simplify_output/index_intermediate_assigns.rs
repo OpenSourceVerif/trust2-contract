@@ -41,7 +41,7 @@ fn contains_index_proj<T: BodyVisitable>(x: &T) -> bool {
     let mut contains_index = false;
     x.dyn_visit_in_body(|proj: &ProjectionElem| {
         use ProjectionElem::*;
-        if let Index { .. } | Subslice { .. } = proj {
+        if let Index { .. } | ConstantIndex { .. } | Subslice { .. } = proj {
             contains_index = true;
         }
     });
