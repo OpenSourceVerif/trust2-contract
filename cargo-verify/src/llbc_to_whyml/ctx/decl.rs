@@ -12,7 +12,7 @@ use crate::llbc_to_whyml::{
 use charon_lib::{
     ast::{
         Attribute, Body, DeclarationGroup, FunDeclId, FunSpecs, GDeclarationGroup, GlobalDeclId,
-        ItemSource, LocalId, SpecClosure,
+        IntTy, ItemSource, LiteralTy, LocalId, SpecClosure, TyKind, TypeId, UIntTy,
     },
     llbc_ast::ExprBody,
 };
@@ -50,6 +50,23 @@ impl<'a> Ctx<'a> {
         }
         if func_decl.signature.is_variadic {
             return Err(Error::VariadicFunc);
+        }
+
+        if func_decl.specs.trusted
+            && func_decl
+                .signature
+                .inputs
+                .iter()
+                .chain([&func_decl.signature.output])
+                .any(|ty| match ty.kind() {
+                    TyKind::Literal(LiteralTy::Int(ty)) => *ty == IntTy::Isize,
+                    TyKind::Literal(LiteralTy::UInt(ty)) => *ty == UIntTy::Usize,
+                    TyKind::Literal(LiteralTy::Bool | LiteralTy::Char) => false,
+                    TyKind::Adt(adt) => adt.id != TypeId::Tuple || !adt.generics.types.is_empty(),
+                    _ => true,
+                })
+        {
+            return Err(Error::TrustedSignature);
         }
 
         let names = &self.name_map.func_decl_names[func_decl_id];
@@ -111,6 +128,7 @@ impl<'a> Ctx<'a> {
                     let FunSpecs {
                         preconditions,
                         postconditions,
+                        ..
                     } = &func_decl.specs;
                     let FuncSpecNames {
                         precondition_local_names,
@@ -142,7 +160,6 @@ impl<'a> Ctx<'a> {
                         diverge: false,
                         partial: false,
                     };
-                    let body_expr: Expr = self_.translate_block_to_expr(&body.body)?;
                     let local_idents = self_.locals_stack.last().unwrap();
                     let params = {
                         if func_sig.inputs.is_empty() {
@@ -163,6 +180,11 @@ impl<'a> Ctx<'a> {
                                 .try_collect()?
                         }
                     };
+                    if func_decl.specs.trusted {
+                        return Ok((params, specs, None));
+                    }
+                    let body_expr = self_.translate_block_to_expr(&body.body)?;
+                    let local_idents = self_.locals_stack.last().unwrap();
                     let body_expr = local_idents
                         .indices()
                         .rev()
@@ -349,6 +371,12 @@ impl<'a> Ctx<'a> {
                     ));
                 }
                 GDeclarationGroup::Rec(func_decl_ids) => {
+                    if func_decl_ids
+                        .iter()
+                        .any(|&id| self_.crate_.fun_decls[id].specs.trusted)
+                    {
+                        return Err(Error::TrustedRecursive);
+                    }
                     let mut func_decls = Vec::new();
                     for &func_decl_id in func_decl_ids {
                         let Some(FuncData(

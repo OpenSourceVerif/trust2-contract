@@ -529,9 +529,12 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
     }
 
     /// Translate a function's local variables by adding them in the environment.
-    fn translate_body_locals(&mut self, body: &mir::Body<'tcx>) -> Result<(), Error> {
-        // Translate the parameters
-        for (index, var) in body.local_decls.iter_enumerated() {
+    fn translate_body_locals(
+        &mut self,
+        body: &mir::Body<'tcx>,
+        local_count: usize,
+    ) -> Result<(), Error> {
+        for (index, var) in body.local_decls.iter_enumerated().take(local_count) {
             // Find the name of the variable
             let name: Option<String> = hax::name_of_local(index, &body.var_debug_info);
 
@@ -669,7 +672,36 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
         // Initialize the local variables
         trace!("Translating the body locals");
         self.locals.arg_count = mir_body.arg_count;
-        self.translate_body_locals(mir_body)?;
+        let trusted = mir_body.source.promoted.is_none()
+            && matches!(self.i_ctx.item_id, Some(ItemId::Fun(_)))
+            && matches!(mir_body.source.instance, ty::InstanceKind::Item(_))
+            && mir_body.source.def_id().as_local().is_some_and(|def_id| {
+                self.i_ctx
+                    .t_ctx
+                    .host_spec_sites
+                    .get(&def_id)
+                    .is_some_and(|sites| {
+                        sites
+                            .iter()
+                            .any(|site| matches!(site.kind, crate::spec_mir::HostSpecKind::Trusted))
+                    })
+            });
+        if trusted {
+            // Keep return/argument locals for contract captures and parameter names.
+            // Never register dependencies from implementation locals or blocks.
+            self.translate_body_locals(mir_body, mir_body.arg_count + 1)?;
+            self.translate_host_spec_sites(mir_body, true)?;
+            let bound_body_regions = self.i_ctx.lifetime_freshener.take().unwrap().slot_count();
+            self.i_ctx.lifetime_freshener = Some(Default::default());
+            return Ok(Body::Unstructured(ExprBody {
+                span,
+                locals: self.locals,
+                bound_body_regions,
+                body: std::iter::once(BlockData::new_unreachable()).collect(),
+                comments: Vec::new(),
+            }));
+        }
+        self.translate_body_locals(mir_body, mir_body.local_decls.len())?;
 
         // Translate the expression body
         trace!("Translating the expression body");
@@ -693,7 +725,7 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
 
         let bound_body_regions = self.i_ctx.lifetime_freshener.take().unwrap().slot_count();
         self.i_ctx.lifetime_freshener = Some(Default::default());
-        self.translate_host_spec_sites(mir_body)?;
+        self.translate_host_spec_sites(mir_body, false)?;
 
         // Create the body
         let comments = self.translate_body_comments(source_text, span);
@@ -742,7 +774,11 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
 
     /// Registers specification closures extracted before `mir_borrowck` and translates their
     /// captured host places into ULLBC `Rvalue`s.
-    fn translate_host_spec_sites(&mut self, mir_body: &mir::Body<'tcx>) -> Result<(), Error> {
+    fn translate_host_spec_sites(
+        &mut self,
+        mir_body: &mir::Body<'tcx>,
+        trusted: bool,
+    ) -> Result<(), Error> {
         if mir_body.source.promoted.is_some()
             || !matches!(mir_body.source.instance, ty::InstanceKind::Item(_))
         {
@@ -771,6 +807,18 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
         let mut pending = charon_lib::transform::collect_specs::PendingFunSpecs::default();
 
         for site in sites {
+            if matches!(site.kind, crate::spec_mir::HostSpecKind::Trusted) {
+                pending.trusted = true;
+                continue;
+            }
+            if trusted
+                && matches!(
+                    site.kind,
+                    crate::spec_mir::HostSpecKind::InlineAssert { .. }
+                )
+            {
+                continue;
+            }
             let span = self.translate_span(&site.span);
             let mut captures = Vec::with_capacity(site.captures.len());
             {
@@ -817,6 +865,7 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
                 captures,
             };
             match site.kind {
+                crate::spec_mir::HostSpecKind::Trusted => unreachable!(),
                 crate::spec_mir::HostSpecKind::Precondition => {
                     pending.preconditions.push(pending_closure);
                 }

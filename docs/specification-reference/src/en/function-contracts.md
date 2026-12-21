@@ -4,7 +4,7 @@
 
 A function contract specifies conditions required when a function is called and conditions guaranteed when it returns normally.
 
-{{#syntax FunctionContract}}
+{{#syntax FunctionContract Trusted ExternalSpec SpecParameters}}
 
 {{#rule contract.function.intro}}
 
@@ -49,6 +49,46 @@ impl Counter {
     }
 }
 ```
+
+
+## Trusted contracts
+
+`#[trusted]` tells the verifier to use a function's declared contract without proving its body. The same-crate caller still has to establish every precondition and can then use the postconditions. Why3 receives an abstract `val` declaration. An ordinary Rust build uses the original implementation.
+
+Use the attribute on a safe, non-generic synchronous Rust function with a body and by-value fixed-width integers, booleans, characters, or unit as parameter and return types. Recursive groups and bodyless declarations are outside this interface. The Rust compiler and Charon still process the implementation. The author of the trusted contract is responsible for its guarantees and for whether the implementation fits the effect and termination assumptions of the model.
+
+```rust,ignore
+use trust2_contract::prelude::*;
+
+#[trusted]
+#[precondition(x >= 0)]
+#[postcondition(|r| r >= 0)]
+pub fn nonnegative(x: i32) -> i32 {
+    x
+}
+```
+
+## Contracts for existing functions
+
+`spec!` declares a forwarding function with a contract. A qualified path selects the target. Rust checks the call, which passes each parameter in declaration order.
+
+```rust,ignore
+use trust2_contract::prelude::*;
+
+spec! {
+    #[precondition(x >= 0)]
+    #[postcondition(|r| r == x)]
+    pub fn abs_nonnegative(x: i32) -> i32 = i32::abs;
+}
+
+#[precondition(x >= 0)]
+#[postcondition(|r| r == x)]
+pub fn use_abs(x: i32) -> i32 {
+    abs_nonnegative(x)
+}
+```
+
+Only calls through `abs_nonnegative` use this specification. Direct calls to `i32::abs` are unchanged. The signature limits and semantics of `#[trusted]` apply. Callers prove the preconditions and the author guarantees the postconditions.
 
 ## Ghost inputs and results
 

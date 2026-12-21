@@ -1,10 +1,10 @@
 {
   "Specification": {
-    "definition": "FunctionContract | TypeInvariant | ContractStatement | Lemma | LogicFunction",
+    "definition": "FunctionContract | TypeInvariant | ContractStatement | Lemma | LogicFunction | ExternalSpec",
     "chapter": "specifications.md"
   },
   "FunctionContract": {
-    "definition": "Precondition | Postcondition",
+    "definition": "Precondition | Postcondition | Trusted",
     "chapter": "function-contracts.md"
   },
   "Precondition": {
@@ -102,5 +102,17 @@
   "LogicFunction": {
     "definition": "\"#\" \"[\" \"logic\" \"]\"",
     "chapter": "expressions.md"
+  },
+  "Trusted": {
+    "definition": "\"#\" \"[\" \"trusted\" \"]\"",
+    "chapter": "function-contracts.md"
+  },
+  "ExternalSpec": {
+    "definition": "\"spec\" \"!\" \"{\" (Precondition | Postcondition) (Precondition | Postcondition)* \"pub\"? \"fn\" IDENTIFIER \"(\" SpecParameters? \")\" (\"->\" Type)? \"=\" Path \";\" \"}\"",
+    "chapter": "function-contracts.md"
+  },
+  "SpecParameters": {
+    "definition": "IDENTIFIER \":\" Type (\",\" IDENTIFIER \":\" Type)* \",\"?",
+    "chapter": "function-contracts.md"
   }
 }

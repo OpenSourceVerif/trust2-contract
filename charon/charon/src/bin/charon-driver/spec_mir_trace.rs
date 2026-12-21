@@ -181,8 +181,10 @@ pub(crate) fn build_mir_sites(
 
     sites
         .iter()
-        .map(|site| {
+        .filter_map(|site| {
             let kind = match site.kind {
+                // The trusted marker is metadata, not an executable specification site.
+                HostSpecKind::Trusted => return None,
                 HostSpecKind::Precondition => MirSiteKind::Precondition,
                 HostSpecKind::Postcondition => MirSiteKind::Postcondition,
                 HostSpecKind::InlineAssert {
@@ -211,13 +213,13 @@ pub(crate) fn build_mir_sites(
                 })
                 .collect::<Vec<_>>()
                 .into_boxed_slice();
-            MirSite {
+            Some(MirSite {
                 kind,
                 closure_def_index: site.closure_def_id.local_def_index.as_u32(),
                 closure_path: tcx.def_path_str(site.closure_def_id).into_boxed_str(),
                 span: span_to_trace(tcx, site.span),
                 captures,
-            }
+            })
         })
         .collect::<Vec<_>>()
         .into_boxed_slice()

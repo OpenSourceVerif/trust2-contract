@@ -49,3 +49,13 @@ pub fn logic(attr: TokenStream, item: TokenStream) -> TokenStream {
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }
+
+mod spec;
+
+/// Give a forwarding function a trusted contract for an existing implementation.
+#[proc_macro]
+pub fn spec(input: TokenStream) -> TokenStream {
+    spec::expand(input.into())
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}

@@ -10,4 +10,7 @@ nonnegative_from_quantifier''_simple: ✅
 square''_simple: ✅
 strict_sub''_simple: ✅
 upper_bound''_simple: ✅
+use_abs''_simple: ✅
+use_clamp_contract''_simple: ✅
+use_trusted_contract''_simple: ✅
 

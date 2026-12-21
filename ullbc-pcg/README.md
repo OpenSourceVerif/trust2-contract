@@ -119,7 +119,7 @@ PCG 绘图保留 ULLBC 的 `_0`、`(*r)`、区域编号和程序点，左侧显�
 | `visualization/` | MIR-PCG 网页布局适配；见其 THIRD_PARTY.md |
 | `tests/` | 真实 ULLBC、规则预期与非法输入回归测试 |
 
-Charon 已扩展借用信息导出，AST 版本为 **0.1.245**。可用以下脚本重新提取测试输入。
+Charon 已扩展借用信息导出，AST 版本为 **0.1.246**。可用以下脚本重新提取测试输入。
 
 ```sh
 bash ullbc-pcg/scripts/regenerate-fixtures.sh
