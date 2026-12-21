@@ -1,16 +1,122 @@
 use proc_macro2::{Group, Ident, Spacing, TokenStream, TokenTree};
 use quote::quote;
-use syn::{Expr, Token, parse_quote, punctuated::Punctuated};
+use syn::{
+    Error, Expr, ExprClosure, Pat, Result, Token,
+    parse::{Parse, ParseStream, discouraged::Speculative},
+    parse_quote,
+    punctuated::Punctuated,
+};
 
-pub type Conditions = Punctuated<Expr, Token![;]>;
+pub enum Condition {
+    Binding { name: Ident, value: Expr },
+    Predicate(Expr),
+}
 
-/// Form a conjunction in source order, without evaluating a later condition after a false one.
-pub fn conjoin(first: Expr, rest: impl ExactSizeIterator<Item = Expr>) -> Expr {
-    if rest.len() == 0 {
-        first
-    } else {
-        parse_quote! { (#first) #(&& (#rest))* }
+impl Parse for Condition {
+    fn parse(input: ParseStream<'_>) -> Result<Self> {
+        if input.peek(Token![let]) {
+            input.parse::<Token![let]>()?;
+            let pat = input.call(Pat::parse_single)?;
+            let Pat::Ident(pat) = pat else {
+                return Err(Error::new_spanned(
+                    pat,
+                    "expected an identifier in a condition-list `let` binding",
+                ));
+            };
+            if pat.by_ref.is_some() || pat.mutability.is_some() || pat.subpat.is_some() {
+                return Err(Error::new_spanned(
+                    pat,
+                    "expected an identifier in a condition-list `let` binding",
+                ));
+            }
+            input.parse::<Token![=]>()?;
+            return Ok(Self::Binding {
+                name: pat.ident,
+                value: input.parse()?,
+            });
+        }
+        input.parse().map(Self::Predicate)
     }
+}
+
+pub type Conditions = Punctuated<Condition, Token![;]>;
+
+/// A closure body may start with a condition-list binding, which is not a Rust
+/// closure expression. Recognize the closure header before parsing that clause.
+pub fn postcondition(input: ParseStream<'_>) -> Result<Expr> {
+    let fork = input.fork();
+    let mut header = TokenStream::new();
+    while !fork.is_empty() && !fork.peek(Token![;]) {
+        let token: TokenTree = fork.parse()?;
+        let closes_binder = matches!(&token, TokenTree::Punct(p) if p.as_char() == '|');
+        header.extend([token]);
+        if closes_binder
+            && fork.peek(Token![let])
+            && let Ok(mut closure) = syn::parse2::<ExprClosure>(quote!(#header {}))
+        {
+            input.advance_to(&fork);
+            let first = input.parse()?;
+            let rest = if input.is_empty() {
+                Conditions::new()
+            } else {
+                input.parse::<Token![;]>()?;
+                input.call(Conditions::parse_terminated)?
+            };
+            closure.body = Box::new(lower_conditions(first, rest.into_iter())?);
+            return Ok(Expr::Closure(closure));
+        }
+    }
+
+    if input.is_empty() {
+        return Err(input.error("expected at least one postcondition"));
+    }
+    let first = input.parse::<Expr>()?;
+    if input.is_empty() {
+        return Ok(first);
+    }
+    let Expr::Closure(mut closure) = first else {
+        return Err(Error::new_spanned(
+            first,
+            "a postcondition list must start with a return-value closure",
+        ));
+    };
+    input.parse::<Token![;]>()?;
+    if !input.is_empty() {
+        let rest = input.call(Conditions::parse_terminated)?;
+        let body = lower_conditions(Condition::Predicate(*closure.body), rest.into_iter())?;
+        // An explicit closure return type requires a block body in Rust.
+        closure.body = Box::new(parse_quote!({ #body }));
+    }
+    Ok(Expr::Closure(closure))
+}
+
+/// Lower the clauses to a Boolean expression. A binding scopes over the rest of its
+/// list, and the right-hand side of `&&` keeps subsequent bindings short-circuited.
+pub fn lower_conditions(
+    first: Condition,
+    rest: impl DoubleEndedIterator<Item = Condition>,
+) -> Result<Expr> {
+    let mut clauses = std::iter::once(first).chain(rest).rev().peekable();
+    let last = match clauses.next().unwrap() {
+        Condition::Predicate(expr) => expr,
+        Condition::Binding { name, .. } => {
+            return Err(Error::new_spanned(
+                name,
+                "expected a Boolean condition after the `let` binding",
+            ));
+        }
+    };
+    if clauses.peek().is_none() {
+        return Ok(last);
+    }
+    let mut predicate = quote! { #last };
+    for clause in clauses {
+        predicate = match clause {
+            Condition::Binding { name, value } => quote! { { let #name = #value; #predicate } },
+            Condition::Predicate(condition) => quote! { (#condition) && (#predicate) },
+        };
+    }
+    syn::parse2(predicate)
 }
 
 /// Tracks preceding punctuation so member accesses (`x.implies`) and path segments (`a::implies`)
@@ -91,7 +197,23 @@ mod tests {
     use super::super::{POSTCONDITION_KEYWORDS, crate_name_ident};
     use super::*;
 
-    use syn::{Expr, parse2 as parse};
+    use syn::{Expr, parse::Parser, parse2 as parse};
+
+    #[test]
+    fn condition_bindings_scope_over_the_suffix_and_respect_short_circuiting() {
+        let clauses = Conditions::parse_terminated
+            .parse2(quote! { d != 0; let q = n / d; q > 0; let q = q - 1; q < n; })
+            .unwrap();
+        let mut clauses = clauses.into_iter();
+        let actual = lower_conditions(clauses.next().unwrap(), clauses).unwrap();
+        let expected: Expr = syn::parse_quote! {
+            (d != 0) && ({
+                let q = n / d;
+                (q > 0) && ({ let q = q - 1; q < n })
+            })
+        };
+        assert_eq!(actual, expected);
+    }
 
     #[test]
     fn test_old() {
