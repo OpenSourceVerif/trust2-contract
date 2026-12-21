@@ -137,7 +137,7 @@ export type MirSiteKind =
   | "Postcondition"
   | {
       InlineAssert: {
-        kind: "Assert" | "Assume" | "LoopInvariant";
+        kind: "Assert" | "Assume" | "SplitCase" | "LoopInvariant";
         anchor: number;
         block: number;
         statement_index: number;

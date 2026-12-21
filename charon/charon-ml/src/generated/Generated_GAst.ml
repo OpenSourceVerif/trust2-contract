@@ -86,6 +86,7 @@ and contract_assert_kind =
   | CAssume
   | LoopInvariant
       (** An invariant at a source loop head. The closure observes the state before its guard. *)
+  | CSplitCase
 and copy_non_overlapping = { src : operand; dst : operand; count : operand }
 
 (** A [Drop] statement/terminator can mean two things, depending on what MIR

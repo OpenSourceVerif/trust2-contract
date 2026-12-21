@@ -71,6 +71,7 @@ fn recognize_spec_call(name: &Name) -> Option<BuiltinFunId> {
         "old" => Some(BuiltinFunId::SpecOld),
         "contract_assert" | "loop_invariant" => Some(BuiltinFunId::SpecAssert),
         "contract_assume" => Some(BuiltinFunId::SpecAssume),
+        "split_case" => Some(BuiltinFunId::SpecSplitCase),
         _ => None,
     }
 }

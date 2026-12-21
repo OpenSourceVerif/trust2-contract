@@ -128,3 +128,10 @@ pub fn boolean_bindings(a: bool, b: bool) -> bool {
     }
     result
 }
+
+#[postcondition(|r| r == 0 || r == x)]
+pub fn zero_or_input(x: i32, keep: bool) -> i32 {
+    let retain = x >= 0 && keep;
+    split_case!(retain);
+    if retain { x } else { 0 }
+}

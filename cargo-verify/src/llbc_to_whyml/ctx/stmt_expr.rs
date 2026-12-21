@@ -25,7 +25,7 @@ use why3_ptree::{
     expr::{AssertionKind, RsKind},
     ity::Mask,
     loc::Position,
-    ptree::{Expr, ExprDesc, Ident, Qualid},
+    ptree::{Expr, ExprDesc, Ident, Qualid, TermDesc},
     ptree_helpers,
 };
 
@@ -392,9 +392,10 @@ impl<'a> Ctx<'a> {
             kind: ContractAssertKind,
             spec_closure_id: SpecClosureId,
         ) -> Result<Expr> {
-            let (assertion_kind, expl) = match kind {
-                ContractAssertKind::Assert => (AssertionKind::Assert, "contract_assert"),
-                ContractAssertKind::Assume => (AssertionKind::Assume, "contract_assume"),
+            let expl = match kind {
+                ContractAssertKind::Assert => "contract_assert",
+                ContractAssertKind::Assume => "contract_assume",
+                ContractAssertKind::SplitCase => "split_case",
                 ContractAssertKind::LoopInvariant => return Err(Error::LoopInvariantPosition),
             };
             let spec_closure = &self_.crate_.spec_closures[spec_closure_id];
@@ -407,8 +408,30 @@ impl<'a> Ctx<'a> {
                 spec_closure,
                 &self_.name_map.spec_closure_names[spec_closure_id],
             )?;
-            let term = self_.wrap_term_provenance(term, effective_span, Some(expl));
-            let expr = ptree_helpers::expr(pos, ExprDesc::Assert(assertion_kind, term));
+            let predicate = self_.wrap_term_provenance(term, effective_span, Some(expl));
+            let desc = match kind {
+                ContractAssertKind::Assert => ExprDesc::Assert(AssertionKind::Assert, predicate),
+                ContractAssertKind::Assume => ExprDesc::Assert(AssertionKind::Assume, predicate),
+                ContractAssertKind::LoopInvariant => return Err(Error::LoopInvariantPosition),
+                ContractAssertKind::SplitCase => {
+                    let negation =
+                        ptree_helpers::term(pos, TermDesc::Not(Box::new(predicate.clone())));
+                    // Preserve each branch's guard as a hypothesis for Why3's VC splitter.
+                    // Both assumptions are established by entering their respective branches.
+                    ExprDesc::If(
+                        Box::new(ptree_helpers::expr(pos, ExprDesc::Pure(predicate.clone()))),
+                        Box::new(ptree_helpers::expr(
+                            pos,
+                            ExprDesc::Assert(AssertionKind::Assume, predicate),
+                        )),
+                        Box::new(ptree_helpers::expr(
+                            pos,
+                            ExprDesc::Assert(AssertionKind::Assume, negation),
+                        )),
+                    )
+                }
+            };
+            let expr = ptree_helpers::expr(pos, desc);
             Ok(sequence_expr(pos, trailing_expr, expr))
         }
 

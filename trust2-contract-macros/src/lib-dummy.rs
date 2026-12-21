@@ -48,6 +48,11 @@ pub fn instantiate(_input: TokenStream) -> TokenStream {
 }
 
 #[proc_macro]
+pub fn split_case(_expr: TokenStream) -> TokenStream {
+    TokenStream::new()
+}
+
+#[proc_macro]
 pub fn forall(_expr: TokenStream) -> TokenStream {
     TokenStream::new()
 }

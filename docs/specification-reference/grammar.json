@@ -24,7 +24,7 @@
     "chapter": "invariants.md"
   },
   "ContractStatement": {
-    "definition": "Assertion | Assumption | Apply | Instantiation | LoopInvariant",
+    "definition": "Assertion | Assumption | Apply | Instantiation | LoopInvariant | SplitCase",
     "chapter": "statements.md"
   },
   "Condition": {
@@ -122,5 +122,9 @@
   "LetBinding": {
     "definition": "\"let\" IDENTIFIER \"=\" Expr",
     "chapter": "expressions.md"
+  },
+  "SplitCase": {
+    "definition": "\"split_case\" \"!\" \"(\" Condition \")\" \";\"",
+    "chapter": "statements.md"
   }
 }

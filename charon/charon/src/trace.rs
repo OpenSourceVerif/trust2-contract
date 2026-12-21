@@ -158,6 +158,8 @@ pub enum MirAssertKind {
     Assume,
     /// `loop_invariant!` annotation.
     LoopInvariant,
+    /// `split_case!` annotation.
+    SplitCase,
 }
 
 impl From<ContractAssertKind> for MirAssertKind {
@@ -165,6 +167,7 @@ impl From<ContractAssertKind> for MirAssertKind {
         match kind {
             ContractAssertKind::Assert => Self::Assert,
             ContractAssertKind::Assume => Self::Assume,
+            ContractAssertKind::SplitCase => Self::SplitCase,
             ContractAssertKind::LoopInvariant => Self::LoopInvariant,
         }
     }

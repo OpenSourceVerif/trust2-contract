@@ -1,7 +1,7 @@
 //! Pre-borrowck specification extraction, host MIR cleanup, and anchor legality checking.
 //!
 //! `trust2-contract` lowers surface specifications (`#[precondition]`, `#[postcondition]`,
-//! `#[trusted]`, `#[invariant]`, `contract_assert!`, `contract_assume!`, `forall!`, `exists!`)
+//! `#[trusted]`, `#[invariant]`, `contract_assert!`, `contract_assume!`, `split_case!`, `forall!`, `exists!`)
 //! into closures passed to `trust2_contract::internal::*` helpers so `rustc` performs name
 //! resolution, type checking, and closure capture analysis.
 //!
@@ -205,9 +205,7 @@ enum SpecCallKind {
     Precondition,
     Postcondition,
     Trusted,
-    Assert,
-    Assume,
-    LoopInvariant,
+    Inline(ContractAssertKind),
     ForAll,
     Exists,
 }
@@ -390,9 +388,10 @@ fn recognize_spec_call(tcx: TyCtxt<'_>, def_id: DefId) -> Option<SpecCallKind> {
         "precondition" => Some(SpecCallKind::Precondition),
         "postcondition" => Some(SpecCallKind::Postcondition),
         "trusted" => Some(SpecCallKind::Trusted),
-        "contract_assert" => Some(SpecCallKind::Assert),
-        "contract_assume" => Some(SpecCallKind::Assume),
-        "loop_invariant" => Some(SpecCallKind::LoopInvariant),
+        "split_case" => Some(SpecCallKind::Inline(ContractAssertKind::SplitCase)),
+        "contract_assert" => Some(SpecCallKind::Inline(ContractAssertKind::Assert)),
+        "contract_assume" => Some(SpecCallKind::Inline(ContractAssertKind::Assume)),
+        "loop_invariant" => Some(SpecCallKind::Inline(ContractAssertKind::LoopInvariant)),
         "forall" => Some(SpecCallKind::ForAll),
         "exists" => Some(SpecCallKind::Exists),
         _ => None,
@@ -648,9 +647,7 @@ fn process_spec_mir_promoted<'tcx>(tcx: TyCtxt<'tcx>, def_id: LocalDefId, body: 
                         | SpecCallKind::Precondition
                         | SpecCallKind::Postcondition
                         | SpecCallKind::Trusted
-                        | SpecCallKind::Assert
-                        | SpecCallKind::Assume
-                        | SpecCallKind::LoopInvariant
+                        | SpecCallKind::Inline(_)
                 )
             ) {
                 tcx.dcx().span_err(
@@ -853,10 +850,7 @@ fn process_host_mir_promoted<'tcx>(
             (
                 SpecCallKind::Entry,
                 SpecCallKind::Precondition | SpecCallKind::Postcondition | SpecCallKind::Trusted
-            ) | (
-                SpecCallKind::Anchor,
-                SpecCallKind::Assert | SpecCallKind::Assume | SpecCallKind::LoopInvariant
-            )
+            ) | (SpecCallKind::Anchor, SpecCallKind::Inline(_))
         );
         if !valid_pair {
             continue;
@@ -905,15 +899,10 @@ fn process_host_mir_promoted<'tcx>(
                     _ => unreachable!(),
                 }
             }
-            SpecCallKind::Assert | SpecCallKind::Assume | SpecCallKind::LoopInvariant => {
+            SpecCallKind::Inline(kind) => {
                 let anchor_id = next_anchor;
                 next_anchor += 1;
-                let kind = match spec_call_kind {
-                    SpecCallKind::Assert => ContractAssertKind::Assert,
-                    SpecCallKind::Assume => ContractAssertKind::Assume,
-                    SpecCallKind::LoopInvariant => ContractAssertKind::LoopInvariant,
-                    _ => unreachable!(),
-                };
+
                 if let TerminatorKind::Call { args, .. } =
                     &mut body.basic_blocks_mut()[bb_entry].terminator_mut().kind
                     && let Some(first_arg) = args.first_mut()

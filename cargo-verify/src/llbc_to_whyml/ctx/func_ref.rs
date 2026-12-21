@@ -31,6 +31,7 @@ impl<'a> Ctx<'a> {
                 | BuiltinFunId::SpecPostcondition
                 | BuiltinFunId::SpecAssert
                 | BuiltinFunId::SpecAssume
+                | BuiltinFunId::SpecSplitCase
                 | BuiltinFunId::SpecForAll
                 | BuiltinFunId::SpecExists => unreachable!(),
                 BuiltinFunId::SpecImplies | BuiltinFunId::SpecOld => todo!(),

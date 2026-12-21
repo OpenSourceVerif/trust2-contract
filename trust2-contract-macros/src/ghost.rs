@@ -472,6 +472,7 @@ impl VisitMut for Body {
                 }
                 if !self.bindings.is_empty()
                     && (is_annotation(&stmt_macro.mac.path, "contract_assert")
+                        || is_annotation(&stmt_macro.mac.path, "split_case")
                         || is_annotation(&stmt_macro.mac.path, "contract_assume"))
                 {
                     let crate_name = crate_name_ident();

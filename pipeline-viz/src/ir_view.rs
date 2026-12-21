@@ -408,6 +408,7 @@ fn classify_ullbc_term(
             match kind {
                 ContractAssertKind::Assert => "contract_assert",
                 ContractAssertKind::Assume => "contract_assume",
+                ContractAssertKind::SplitCase => "split_case",
                 ContractAssertKind::LoopInvariant => "loop_invariant",
             },
             Some(spec_closure_id.index() as u32),
@@ -473,6 +474,11 @@ fn collect_ullbc_nested_specs(
                 spec_closure_id,
                 ..
             } => ("contract_assume", *spec_closure_id),
+            ullbc_ast::TerminatorKind::ContractAssert {
+                kind: ContractAssertKind::SplitCase,
+                spec_closure_id,
+                ..
+            } => ("split_case", *spec_closure_id),
             ullbc_ast::TerminatorKind::ContractAssert {
                 kind: ContractAssertKind::LoopInvariant,
                 spec_closure_id,
@@ -731,6 +737,7 @@ fn build_llbc_stmt(
             op: match kind {
                 ContractAssertKind::Assert => "contract_assert",
                 ContractAssertKind::Assume => "contract_assume",
+                ContractAssertKind::SplitCase => "split_case",
                 ContractAssertKind::LoopInvariant => "loop_invariant",
             },
             text: stmt.to_string_with_ctx(fmt).into_boxed_str(),
@@ -827,6 +834,7 @@ fn collect_llbc_nested_specs(
                     let role = match kind {
                         ContractAssertKind::Assert => "contract_assert",
                         ContractAssertKind::Assume => "contract_assume",
+                        ContractAssertKind::SplitCase => "split_case",
                         ContractAssertKind::LoopInvariant => "loop_invariant",
                     };
                     push_llbc_spec_closure(krate, parent_fmt, *spec_closure_id, role, out);

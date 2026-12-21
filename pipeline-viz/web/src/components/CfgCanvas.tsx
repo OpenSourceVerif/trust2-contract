@@ -126,6 +126,7 @@ export function ullbcBlocksToRender(
     const isSpecTerm =
       termKind === "contract_assert" ||
       termKind === "contract_assume" ||
+      termKind === "split_case" ||
       termKind === "loop_invariant" ||
       termKind === "forall" ||
       termKind === "exists";
