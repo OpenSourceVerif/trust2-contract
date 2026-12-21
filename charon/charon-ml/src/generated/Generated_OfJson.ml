@@ -1060,6 +1060,20 @@ and projection_elem_of_json (ctx : of_json_ctx) (js : json) :
         let* to_ = box_of_json operand_of_json ctx to_ in
         let* from_end = bool_of_json ctx from_end in
         Ok (Subslice (from, to_, from_end))
+    | `Assoc
+        [
+          ( "ConstantIndex",
+            `Assoc
+              [
+                ("offset", offset);
+                ("min_length", min_length);
+                ("from_end", from_end);
+              ] );
+        ] ->
+        let* offset = box_of_json operand_of_json ctx offset in
+        let* min_length = int_of_json ctx min_length in
+        let* from_end = bool_of_json ctx from_end in
+        Ok (ConstantIndex (offset, min_length, from_end))
     | _ -> Error "")
 
 and provenance_of_json (ctx : of_json_ctx) (js : json) :
@@ -2157,127 +2171,494 @@ and body_of_json (ctx : of_json_ctx) (js : json) : (body, string) result =
         Ok (ErrorBody error)
     | _ -> Error "")
 
+and body_borrowck_info_of_json (ctx : of_json_ctx) (js : json) :
+    (body_borrowck_info, string) result =
+  combine_error_msgs js __FUNCTION__
+    (match js with
+    | `Assoc
+        [
+          ("function_id", function_id);
+          ("unsupported", unsupported);
+          ("body_fingerprint", body_fingerprint);
+          ("loans", loans);
+          ("points", points);
+          ("reference_regions", reference_regions);
+          ("outlives", outlives);
+          ("mir_locals", mir_locals);
+          ("nested_type_regions", nested_type_regions);
+          ("polonius", polonius);
+          ("call_signatures", call_signatures);
+          ("promoted_constants", promoted_constants);
+          ("static_constants", static_constants);
+          ("string_operands", string_operands);
+          ("edge_checkpoints", edge_checkpoints);
+          ("mir_nll_live_locals", mir_nll_live_locals);
+          ("mir_allocated_local_order", mir_allocated_local_order);
+          ("mir_field_moves", mir_field_moves);
+          ("mir_capture_uses", mir_capture_uses);
+          ("empty_false_unwinds", empty_false_unwinds);
+          ("mir_checkpoint_loop_heads", mir_checkpoint_loop_heads);
+        ] ->
+        let* function_id = fun_decl_id_of_json ctx function_id in
+        let* unsupported = option_of_json string_of_json ctx unsupported in
+        let* body_fingerprint = string_of_json ctx body_fingerprint in
+        let* loans = list_of_json borrowck_loan_of_json ctx loans in
+        let* points = list_of_json borrowck_point_of_json ctx points in
+        let* reference_regions =
+          list_of_json borrowck_reference_region_of_json ctx reference_regions
+        in
+        let* outlives = list_of_json borrowck_outlives_of_json ctx outlives in
+        let* mir_locals =
+          list_of_json (option_of_json int_of_json) ctx mir_locals
+        in
+        let* nested_type_regions =
+          list_of_json borrowck_type_region_of_json ctx nested_type_regions
+        in
+        let* polonius =
+          option_of_json body_polonius_facts_of_json ctx polonius
+        in
+        let* call_signatures =
+          list_of_json borrowck_call_signature_of_json ctx call_signatures
+        in
+        let* promoted_constants =
+          list_of_json borrowck_promoted_constant_of_json ctx promoted_constants
+        in
+        let* static_constants =
+          list_of_json borrowck_static_constant_of_json ctx static_constants
+        in
+        let* string_operands =
+          list_of_json
+            (triple_of_json
+               (pair_of_json int_of_json int_of_json)
+               (option_of_json int_of_json)
+               int_of_json)
+            ctx string_operands
+        in
+        let* edge_checkpoints =
+          list_of_json borrowck_edge_checkpoints_of_json ctx edge_checkpoints
+        in
+        let* mir_nll_live_locals =
+          list_of_json
+            (pair_of_json
+               (pair_of_json int_of_json int_of_json)
+               (list_of_json int_of_json))
+            ctx mir_nll_live_locals
+        in
+        let* mir_allocated_local_order =
+          list_of_json
+            (pair_of_json
+               (pair_of_json int_of_json int_of_json)
+               (list_of_json (pair_of_json int_of_json bool_of_json)))
+            ctx mir_allocated_local_order
+        in
+        let* mir_field_moves =
+          list_of_json borrowck_field_move_of_json ctx mir_field_moves
+        in
+        let* mir_capture_uses =
+          list_of_json borrowck_capture_use_of_json ctx mir_capture_uses
+        in
+        let* empty_false_unwinds =
+          list_of_json borrowck_false_unwind_of_json ctx empty_false_unwinds
+        in
+        let* mir_checkpoint_loop_heads =
+          list_of_json
+            (pair_of_json int_of_json (list_of_json int_of_json))
+            ctx mir_checkpoint_loop_heads
+        in
+        Ok
+          ({
+             function_id;
+             unsupported;
+             body_fingerprint;
+             loans;
+             points;
+             reference_regions;
+             outlives;
+             mir_locals;
+             nested_type_regions;
+             polonius;
+             call_signatures;
+             promoted_constants;
+             static_constants;
+             string_operands;
+             edge_checkpoints;
+             mir_nll_live_locals;
+             mir_allocated_local_order;
+             mir_field_moves;
+             mir_capture_uses;
+             empty_false_unwinds;
+             mir_checkpoint_loop_heads;
+           }
+            : body_borrowck_info)
+    | _ -> Error "")
 
-and body_borrowck_info_of_json (ctx : of_json_ctx) (js : json) =
-  (combine_error_msgs js __FUNCTION__
-     (match js with
-      | `Assoc
-          (("function_id", function_id)::("unsupported", unsupported)::
-          ("body_fingerprint", body_fingerprint)::("loans", loans)::("points",
-                                                                    points)::
-          ("reference_regions", reference_regions)::("outlives", outlives)::[])
-          ->
-          let* function_id = fun_decl_id_of_json ctx function_id
-           in
-          let* unsupported = option_of_json string_of_json ctx unsupported
-           in
-          let* body_fingerprint = string_of_json ctx body_fingerprint
-           in
-          let* loans = list_of_json borrowck_loan_of_json ctx loans
-           in
-          let* points = list_of_json borrowck_point_of_json ctx points
-           in
-          let* reference_regions =
-            list_of_json borrowck_reference_region_of_json ctx
-              reference_regions
-           in
-          let* outlives = list_of_json borrowck_outlives_of_json ctx outlives
-           in
-          Ok
-            ({
-               function_id;
-               unsupported;
-               body_fingerprint;
-               loans;
-               points;
-               reference_regions;
-               outlives
-             } : body_borrowck_info)
-      | _ -> Error "") : (body_borrowck_info, string) result)
-and borrowck_data_of_json (ctx : of_json_ctx) (js : json) =
-  (combine_error_msgs js __FUNCTION__
-     (match js with
-      | `Assoc
-          (("schema_version", schema_version)::("producer", producer)::
-          ("stage", stage)::("bodies", bodies)::[]) ->
-          let* schema_version = int_of_json ctx schema_version
-           in
-          let* producer = string_of_json ctx producer
-           in
-          let* stage = string_of_json ctx stage
-           in
-          let* bodies = list_of_json body_borrowck_info_of_json ctx bodies
-           in
-          Ok ({ schema_version; producer; stage; bodies } : borrowck_data)
-      | _ -> Error "") : (borrowck_data, string) result)
-and borrowck_loan_of_json (ctx : of_json_ctx) (js : json) =
-  (combine_error_msgs js __FUNCTION__
-     (match js with
-      | `Assoc
-          (("id", id)::("reserve", reserve)::("borrowed", borrowed)::
-          ("assigned", assigned)::("is_mutable", is_mutable)::("region",
-                                                               region)::[])
-          ->
-          let* id = int_of_json ctx id
-           in
-          let* reserve = borrowck_location_of_json ctx reserve
-           in
-          let* borrowed = local_id_of_json ctx borrowed
-           in
-          let* assigned = local_id_of_json ctx assigned
-           in
-          let* is_mutable = bool_of_json ctx is_mutable
-           in
-          let* region = int_of_json ctx region
-           in
-          Ok
-            ({ id; reserve; borrowed; assigned; is_mutable; region } :
-            borrowck_loan)
-      | _ -> Error "") : (borrowck_loan, string) result)
-and borrowck_location_of_json (ctx : of_json_ctx) (js : json) =
-  (combine_error_msgs js __FUNCTION__
-     (match js with
-      | `Assoc (("block", block)::("statement_index", statement_index)::[])
-          ->
-          let* block = Ullbc.block_id_of_json ctx block
-           in
-          let* statement_index = int_of_json ctx statement_index
-           in Ok ({ block; statement_index } : borrowck_location)
-      | _ -> Error "") : (borrowck_location, string) result)
-and borrowck_outlives_of_json (ctx : of_json_ctx) (js : json) =
-  (combine_error_msgs js __FUNCTION__
-     (match js with
-      | `Assoc (("longer", longer)::("shorter", shorter)::[]) ->
-          let* longer = int_of_json ctx longer
-           in
-          let* shorter = int_of_json ctx shorter
-           in Ok ({ longer; shorter } : borrowck_outlives)
-      | _ -> Error "") : (borrowck_outlives, string) result)
-and borrowck_point_of_json (ctx : of_json_ctx) (js : json) =
-  (combine_error_msgs js __FUNCTION__
-     (match js with
-      | `Assoc
-          (("location", location)::("synthetic", synthetic)::("before",
-                                                              before)::
-          ("after", after)::[]) ->
-          let* location = borrowck_location_of_json ctx location
-           in
-          let* synthetic = bool_of_json ctx synthetic
-           in
-          let* before = list_of_json int_of_json ctx before
-           in
-          let* after = list_of_json int_of_json ctx after
-           in Ok ({ location; synthetic; before; after } : borrowck_point)
-      | _ -> Error "") : (borrowck_point, string) result)
-and borrowck_reference_region_of_json (ctx : of_json_ctx) (js : json) =
-  (combine_error_msgs js __FUNCTION__
-     (match js with
-      | `Assoc (("local", local)::("region", region)::[]) ->
-          let* local = local_id_of_json ctx local
-           in
-          let* region = int_of_json ctx region
-           in Ok ({ local; region } : borrowck_reference_region)
-      | _ -> Error "") : (borrowck_reference_region, string) result)
+and body_polonius_facts_of_json (ctx : of_json_ctx) (js : json) :
+    (body_polonius_facts, string) result =
+  combine_error_msgs js __FUNCTION__
+    (match js with
+    | `Assoc
+        [
+          ("algorithm", algorithm);
+          ("mir_body", mir_body);
+          ("local_regions", local_regions);
+          ("loan_regions", loan_regions);
+          ("states", states);
+          ("locations", locations);
+          ("outlives", outlives);
+        ] ->
+        let* algorithm = string_of_json ctx algorithm in
+        let* mir_body = string_of_json ctx mir_body in
+        let* local_regions =
+          list_of_json
+            (list_of_json (option_of_json int_of_json))
+            ctx local_regions
+        in
+        let* loan_regions = list_of_json int_of_json ctx loan_regions in
+        let* states = list_of_json polonius_state_of_json ctx states in
+        let* locations =
+          list_of_json polonius_mir_point_of_json ctx locations
+        in
+        let* outlives = list_of_json borrowck_outlives_of_json ctx outlives in
+        Ok
+          ({
+             algorithm;
+             mir_body;
+             local_regions;
+             loan_regions;
+             states;
+             locations;
+             outlives;
+           }
+            : body_polonius_facts)
+    | _ -> Error "")
+
+and borrowck_call_arg_region_of_json (ctx : of_json_ctx) (js : json) :
+    (borrowck_call_arg_region, string) result =
+  combine_error_msgs js __FUNCTION__
+    (match js with
+    | `Assoc [ ("region", region); ("invariant", invariant) ] ->
+        let* region = int_of_json ctx region in
+        let* invariant = bool_of_json ctx invariant in
+        Ok ({ region; invariant } : borrowck_call_arg_region)
+    | _ -> Error "")
+
+and borrowck_call_outlives_of_json (ctx : of_json_ctx) (js : json) :
+    (borrowck_call_outlives, string) result =
+  combine_error_msgs js __FUNCTION__
+    (match js with
+    | `Assoc
+        [
+          ("from_arg", from_arg);
+          ("from_slot", from_slot);
+          ("to_arg", to_arg);
+          ("to_slot", to_slot);
+        ] ->
+        let* from_arg = int_of_json ctx from_arg in
+        let* from_slot = int_of_json ctx from_slot in
+        let* to_arg = option_of_json int_of_json ctx to_arg in
+        let* to_slot = int_of_json ctx to_slot in
+        Ok ({ from_arg; from_slot; to_arg; to_slot } : borrowck_call_outlives)
+    | _ -> Error "")
+
+and borrowck_call_signature_of_json (ctx : of_json_ctx) (js : json) :
+    (borrowck_call_signature, string) result =
+  combine_error_msgs js __FUNCTION__
+    (match js with
+    | `Assoc
+        [
+          ("mir_origin", mir_origin);
+          ("source", source);
+          ("unsupported", unsupported);
+          ("inputs", inputs);
+          ("output", output);
+          ("outlives", outlives);
+        ] ->
+        let* mir_origin = pair_of_json int_of_json int_of_json ctx mir_origin in
+        let* source = string_of_json ctx source in
+        let* unsupported = option_of_json string_of_json ctx unsupported in
+        let* inputs =
+          list_of_json
+            (list_of_json borrowck_call_arg_region_of_json)
+            ctx inputs
+        in
+        let* output = list_of_json int_of_json ctx output in
+        let* outlives =
+          list_of_json borrowck_call_outlives_of_json ctx outlives
+        in
+        Ok
+          ({ mir_origin; source; unsupported; inputs; output; outlives }
+            : borrowck_call_signature)
+    | _ -> Error "")
+
+and borrowck_capture_use_of_json (ctx : of_json_ctx) (js : json) :
+    (borrowck_capture_use, string) result =
+  combine_error_msgs js __FUNCTION__
+    (match js with
+    | `Assoc
+        [
+          ("mir_origin", mir_origin);
+          ("mir_local", mir_local);
+          ("path", path);
+          ("operand_regions", operand_regions);
+        ] ->
+        let* mir_origin = pair_of_json int_of_json int_of_json ctx mir_origin in
+        let* mir_local = int_of_json ctx mir_local in
+        let* path = list_of_json mir_place_step_of_json ctx path in
+        let* operand_regions = list_of_json int_of_json ctx operand_regions in
+        Ok
+          ({ mir_origin; mir_local; path; operand_regions }
+            : borrowck_capture_use)
+    | _ -> Error "")
+
+and borrowck_checkpoint_of_json (ctx : of_json_ctx) (js : json) :
+    (borrowck_checkpoint, string) result =
+  combine_error_msgs js __FUNCTION__
+    (match js with
+    | `Assoc
+        [
+          ("mir_origin", mir_origin);
+          ("before", before);
+          ("terminator", terminator);
+        ] ->
+        let* mir_origin = pair_of_json int_of_json int_of_json ctx mir_origin in
+        let* before = list_of_json int_of_json ctx before in
+        let* terminator = bool_of_json ctx terminator in
+        Ok ({ mir_origin; before; terminator } : borrowck_checkpoint)
+    | _ -> Error "")
+
+and borrowck_data_of_json (ctx : of_json_ctx) (js : json) :
+    (borrowck_data, string) result =
+  combine_error_msgs js __FUNCTION__
+    (match js with
+    | `Assoc
+        [
+          ("schema_version", schema_version);
+          ("producer", producer);
+          ("stage", stage);
+          ("bodies", bodies);
+        ] ->
+        let* schema_version = int_of_json ctx schema_version in
+        let* producer = string_of_json ctx producer in
+        let* stage = string_of_json ctx stage in
+        let* bodies = list_of_json body_borrowck_info_of_json ctx bodies in
+        Ok ({ schema_version; producer; stage; bodies } : borrowck_data)
+    | _ -> Error "")
+
+and borrowck_edge_checkpoints_of_json (ctx : of_json_ctx) (js : json) :
+    (borrowck_edge_checkpoints, string) result =
+  combine_error_msgs js __FUNCTION__
+    (match js with
+    | `Assoc [ ("from", from); ("to", to_); ("points", points) ] ->
+        let* from = Ullbc.block_id_of_json ctx from in
+        let* to_ = Ullbc.block_id_of_json ctx to_ in
+        let* points = list_of_json borrowck_checkpoint_of_json ctx points in
+        Ok ({ from; to_; points } : borrowck_edge_checkpoints)
+    | _ -> Error "")
+
+and borrowck_false_unwind_of_json (ctx : of_json_ctx) (js : json) :
+    (borrowck_false_unwind, string) result =
+  combine_error_msgs js __FUNCTION__
+    (match js with
+    | `Assoc
+        [
+          ("mir_block", mir_block);
+          ("real_target", real_target);
+          ("before", before);
+          ("folded_into", folded_into);
+        ] ->
+        let* mir_block = int_of_json ctx mir_block in
+        let* real_target = int_of_json ctx real_target in
+        let* before = list_of_json int_of_json ctx before in
+        let* folded_into =
+          option_of_json Ullbc.block_id_of_json ctx folded_into
+        in
+        Ok
+          ({ mir_block; real_target; before; folded_into }
+            : borrowck_false_unwind)
+    | _ -> Error "")
+
+and borrowck_field_move_of_json (ctx : of_json_ctx) (js : json) :
+    (borrowck_field_move, string) result =
+  combine_error_msgs js __FUNCTION__
+    (match js with
+    | `Assoc
+        [
+          ("mir_origin", mir_origin);
+          ("mir_local", mir_local);
+          ("field_path", field_path);
+          ("operand_regions", operand_regions);
+          ("nll_loans", nll_loans);
+        ] ->
+        let* mir_origin = pair_of_json int_of_json int_of_json ctx mir_origin in
+        let* mir_local = int_of_json ctx mir_local in
+        let* field_path = list_of_json int_of_json ctx field_path in
+        let* operand_regions = list_of_json int_of_json ctx operand_regions in
+        let* nll_loans = list_of_json int_of_json ctx nll_loans in
+        Ok
+          ({ mir_origin; mir_local; field_path; operand_regions; nll_loans }
+            : borrowck_field_move)
+    | _ -> Error "")
+
+and borrowck_loan_of_json (ctx : of_json_ctx) (js : json) :
+    (borrowck_loan, string) result =
+  combine_error_msgs js __FUNCTION__
+    (match js with
+    | `Assoc
+        [
+          ("id", id);
+          ("reserve", reserve);
+          ("borrowed", borrowed);
+          ("assigned", assigned);
+          ("is_mutable", is_mutable);
+          ("region", region);
+        ] ->
+        let* id = int_of_json ctx id in
+        let* reserve = borrowck_location_of_json ctx reserve in
+        let* borrowed = local_id_of_json ctx borrowed in
+        let* assigned = local_id_of_json ctx assigned in
+        let* is_mutable = bool_of_json ctx is_mutable in
+        let* region = int_of_json ctx region in
+        Ok
+          ({ id; reserve; borrowed; assigned; is_mutable; region }
+            : borrowck_loan)
+    | _ -> Error "")
+
+and borrowck_location_of_json (ctx : of_json_ctx) (js : json) :
+    (borrowck_location, string) result =
+  combine_error_msgs js __FUNCTION__
+    (match js with
+    | `Assoc [ ("block", block); ("statement_index", statement_index) ] ->
+        let* block = Ullbc.block_id_of_json ctx block in
+        let* statement_index = int_of_json ctx statement_index in
+        Ok ({ block; statement_index } : borrowck_location)
+    | _ -> Error "")
+
+and borrowck_outlives_of_json (ctx : of_json_ctx) (js : json) :
+    (borrowck_outlives, string) result =
+  combine_error_msgs js __FUNCTION__
+    (match js with
+    | `Assoc [ ("longer", longer); ("shorter", shorter) ] ->
+        let* longer = int_of_json ctx longer in
+        let* shorter = int_of_json ctx shorter in
+        Ok ({ longer; shorter } : borrowck_outlives)
+    | _ -> Error "")
+
+and borrowck_point_of_json (ctx : of_json_ctx) (js : json) :
+    (borrowck_point, string) result =
+  combine_error_msgs js __FUNCTION__
+    (match js with
+    | `Assoc
+        [
+          ("location", location);
+          ("synthetic", synthetic);
+          ("before", before);
+          ("after", after);
+          ("mir_origin", mir_origin);
+          ("mir_goto_target", mir_goto_target);
+          ("polonius", polonius);
+          ("erased_reads_before", erased_reads_before);
+          ("erased_local_reads", erased_local_reads);
+          ("activates", activates);
+          ("pointer_metadata", pointer_metadata);
+        ] ->
+        let* location = borrowck_location_of_json ctx location in
+        let* synthetic = bool_of_json ctx synthetic in
+        let* before = list_of_json int_of_json ctx before in
+        let* after = list_of_json int_of_json ctx after in
+        let* mir_origin =
+          option_of_json (pair_of_json int_of_json int_of_json) ctx mir_origin
+        in
+        let* mir_goto_target = option_of_json int_of_json ctx mir_goto_target in
+        let* polonius = option_of_json polonius_point_of_json ctx polonius in
+        let* erased_reads_before =
+          list_of_json local_id_of_json ctx erased_reads_before
+        in
+        let* erased_local_reads =
+          list_of_json erased_local_read_of_json ctx erased_local_reads
+        in
+        let* activates = list_of_json int_of_json ctx activates in
+        let* pointer_metadata =
+          option_of_json mir_pointer_metadata_of_json ctx pointer_metadata
+        in
+        Ok
+          ({
+             location;
+             synthetic;
+             before;
+             after;
+             mir_origin;
+             mir_goto_target;
+             polonius;
+             erased_reads_before;
+             erased_local_reads;
+             activates;
+             pointer_metadata;
+           }
+            : borrowck_point)
+    | _ -> Error "")
+
+and borrowck_promoted_constant_of_json (ctx : of_json_ctx) (js : json) :
+    (borrowck_promoted_constant, string) result =
+  combine_error_msgs js __FUNCTION__
+    (match js with
+    | `Assoc
+        [
+          ("mir_origin", mir_origin);
+          ("global", global);
+          ("promoted", promoted);
+          ("regions", regions);
+        ] ->
+        let* mir_origin = pair_of_json int_of_json int_of_json ctx mir_origin in
+        let* global = global_decl_id_of_json ctx global in
+        let* promoted = int_of_json ctx promoted in
+        let* regions = list_of_json int_of_json ctx regions in
+        Ok
+          ({ mir_origin; global; promoted; regions }
+            : borrowck_promoted_constant)
+    | _ -> Error "")
+
+and borrowck_reference_region_of_json (ctx : of_json_ctx) (js : json) :
+    (borrowck_reference_region, string) result =
+  combine_error_msgs js __FUNCTION__
+    (match js with
+    | `Assoc [ ("local", local); ("region", region) ] ->
+        let* local = local_id_of_json ctx local in
+        let* region = int_of_json ctx region in
+        Ok ({ local; region } : borrowck_reference_region)
+    | _ -> Error "")
+
+and borrowck_static_constant_of_json (ctx : of_json_ctx) (js : json) :
+    (borrowck_static_constant, string) result =
+  combine_error_msgs js __FUNCTION__
+    (match js with
+    | `Assoc
+        [ ("mir_origin", mir_origin); ("global", global); ("regions", regions) ]
+      ->
+        let* mir_origin = pair_of_json int_of_json int_of_json ctx mir_origin in
+        let* global = global_decl_id_of_json ctx global in
+        let* regions = list_of_json int_of_json ctx regions in
+        Ok ({ mir_origin; global; regions } : borrowck_static_constant)
+    | _ -> Error "")
+
+and borrowck_type_region_of_json (ctx : of_json_ctx) (js : json) :
+    (borrowck_type_region, string) result =
+  combine_error_msgs js __FUNCTION__
+    (match js with
+    | `Assoc
+        [
+          ("local", local);
+          ("type_arguments", type_arguments);
+          ("region_argument", region_argument);
+          ("region", region);
+        ] ->
+        let* local = local_id_of_json ctx local in
+        let* type_arguments = list_of_json int_of_json ctx type_arguments in
+        let* region_argument = int_of_json ctx region_argument in
+        let* region = int_of_json ctx region in
+        Ok
+          ({ local; type_arguments; region_argument; region }
+            : borrowck_type_region)
+    | _ -> Error "")
 
 and cli_options_of_json (ctx : of_json_ctx) (js : json) :
     (cli_options, string) result =
@@ -2287,6 +2668,7 @@ and cli_options_of_json (ctx : of_json_ctx) (js : json) :
         [
           ("ullbc", ullbc);
           ("export_borrowck", export_borrowck);
+          ("export_polonius", export_polonius);
           ("precise_drops", precise_drops);
           ("mir", mir);
           ("rustc_args", rustc_args);
@@ -2339,6 +2721,7 @@ and cli_options_of_json (ctx : of_json_ctx) (js : json) :
         ] ->
         let* ullbc = bool_of_json ctx ullbc in
         let* export_borrowck = bool_of_json ctx export_borrowck in
+        let* export_polonius = bool_of_json ctx export_polonius in
         let* precise_drops = bool_of_json ctx precise_drops in
         let* mir = option_of_json mir_level_of_json ctx mir in
         let* rustc_args = list_of_json string_of_json ctx rustc_args in
@@ -2412,6 +2795,7 @@ and cli_options_of_json (ctx : of_json_ctx) (js : json) :
           ({
              ullbc;
              export_borrowck;
+             export_polonius;
              precise_drops;
              mir;
              rustc_args;
@@ -2578,6 +2962,57 @@ and discriminator_of_json (ctx : of_json_ctx) (js : json) :
         Ok (Branch (offset, int_ty, children, fallback))
     | _ -> Error "")
 
+and erased_local_read_of_json (ctx : of_json_ctx) (js : json) :
+    (erased_local_read, string) result =
+  combine_error_msgs js __FUNCTION__
+    (match js with
+    | `Assoc
+        [
+          ("mir_origin", mir_origin);
+          ("mir_local", mir_local);
+          ("local", local);
+          ("projections", projections);
+          ("before", before);
+          ("is_place_mention", is_place_mention);
+        ] ->
+        let* mir_origin = pair_of_json int_of_json int_of_json ctx mir_origin in
+        let* mir_local = int_of_json ctx mir_local in
+        let* local = option_of_json local_id_of_json ctx local in
+        let* projections =
+          list_of_json erased_place_projection_of_json ctx projections
+        in
+        let* before = list_of_json int_of_json ctx before in
+        let* is_place_mention = bool_of_json ctx is_place_mention in
+        Ok
+          ({
+             mir_origin;
+             mir_local;
+             local;
+             projections;
+             before;
+             is_place_mention;
+           }
+            : erased_local_read)
+    | _ -> Error "")
+
+and erased_place_projection_of_json (ctx : of_json_ctx) (js : json) :
+    (erased_place_projection, string) result =
+  combine_error_msgs js __FUNCTION__
+    (match js with
+    | `String "Deref" -> Ok ErasedReadDeref
+    | `Assoc
+        [
+          ( "AdtField",
+            `Assoc
+              [ ("type_id", type_id); ("variant", variant); ("field", field) ]
+          );
+        ] ->
+        let* type_id = type_decl_id_of_json ctx type_id in
+        let* variant = option_of_json variant_id_of_json ctx variant in
+        let* field = field_id_of_json ctx field in
+        Ok (ErasedReadAdtField (type_id, variant, field))
+    | _ -> Error "")
+
 and error_of_json (ctx : of_json_ctx) (js : json) : (error, string) result =
   combine_error_msgs js __FUNCTION__
     (match js with
@@ -2681,7 +3116,11 @@ and fun_specs_of_json (ctx : of_json_ctx) (js : json) :
   combine_error_msgs js __FUNCTION__
     (match js with
     | `Assoc
-        [ ("preconditions", preconditions); ("postconditions", postconditions) ]
+        [
+          ("preconditions", preconditions);
+          ("postconditions", postconditions);
+          ("trusted", trusted);
+        ]
       ->
         let* preconditions =
           list_of_json spec_closure_of_json ctx preconditions
@@ -2689,7 +3128,8 @@ and fun_specs_of_json (ctx : of_json_ctx) (js : json) :
         let* postconditions =
           list_of_json spec_closure_of_json ctx postconditions
         in
-        Ok ({ preconditions; postconditions } : fun_specs)
+        let* trusted = bool_of_json ctx trusted in
+        Ok ({ preconditions; postconditions; trusted } : fun_specs)
     | _ -> Error "")
 
 and g_declaration_group_of_json :
@@ -2984,12 +3424,106 @@ and mir_level_of_json (ctx : of_json_ctx) (js : json) :
     | `String "Optimized" -> Ok Optimized
     | _ -> Error "")
 
+and mir_place_step_of_json (ctx : of_json_ctx) (js : json) :
+    (mir_place_step, string) result =
+  combine_error_msgs js __FUNCTION__
+    (match js with
+    | `String "Deref" -> Ok MirPlaceDeref
+    | `Assoc [ ("Field", field) ] ->
+        let* field = int_of_json ctx field in
+        Ok (MirPlaceField field)
+    | `Assoc [ ("Downcast", downcast) ] ->
+        let* downcast = int_of_json ctx downcast in
+        Ok (MirPlaceDowncast downcast)
+    | `Assoc [ ("Index", index) ] ->
+        let* index = int_of_json ctx index in
+        Ok (MirPlaceIndex index)
+    | `Assoc
+        [
+          ( "ConstantIndex",
+            `Assoc
+              [
+                ("offset", offset);
+                ("min_length", min_length);
+                ("from_end", from_end);
+              ] );
+        ] ->
+        let* offset = int_of_json ctx offset in
+        let* min_length = int_of_json ctx min_length in
+        let* from_end = bool_of_json ctx from_end in
+        Ok (MirPlaceConstantIndex (offset, min_length, from_end))
+    | `Assoc
+        [
+          ( "Subslice",
+            `Assoc [ ("from", from); ("to", to_); ("from_end", from_end) ] );
+        ] ->
+        let* from = int_of_json ctx from in
+        let* to_ = int_of_json ctx to_ in
+        let* from_end = bool_of_json ctx from_end in
+        Ok (MirPlaceSubslice (from, to_, from_end))
+    | _ -> Error "")
+
+and mir_pointer_metadata_of_json (ctx : of_json_ctx) (js : json) :
+    (mir_pointer_metadata, string) result =
+  combine_error_msgs js __FUNCTION__
+    (match js with
+    | `String "FakeRawPointer" -> Ok FakeRawPointer
+    | `String "CopyPointer" -> Ok CopyPointer
+    | `String "MovePointer" -> Ok MovePointer
+    | `String "SizedAssociatedBorrow" -> Ok SizedAssociatedBorrow
+    | _ -> Error "")
+
 and monomorphize_mut_of_json (ctx : of_json_ctx) (js : json) :
     (monomorphize_mut, string) result =
   combine_error_msgs js __FUNCTION__
     (match js with
     | `String "All" -> Ok All
     | `String "ExceptTypes" -> Ok ExceptTypes
+    | _ -> Error "")
+
+and polonius_mir_point_of_json (ctx : of_json_ctx) (js : json) :
+    (polonius_mir_point, string) result =
+  combine_error_msgs js __FUNCTION__
+    (match js with
+    | `Assoc [ ("mir_origin", mir_origin); ("start", start); ("mid", mid) ] ->
+        let* mir_origin = pair_of_json int_of_json int_of_json ctx mir_origin in
+        let* start = int_of_json ctx start in
+        let* mid = int_of_json ctx mid in
+        Ok ({ mir_origin; start; mid } : polonius_mir_point)
+    | _ -> Error "")
+
+and polonius_point_of_json (ctx : of_json_ctx) (js : json) :
+    (polonius_point, string) result =
+  combine_error_msgs js __FUNCTION__
+    (match js with
+    | `Assoc [ ("start", start); ("mid", mid) ] ->
+        let* start = int_of_json ctx start in
+        let* mid = int_of_json ctx mid in
+        Ok ({ start; mid } : polonius_point)
+    | _ -> Error "")
+
+and polonius_state_of_json (ctx : of_json_ctx) (js : json) :
+    (polonius_state, string) result =
+  combine_error_msgs js __FUNCTION__
+    (match js with
+    | `Assoc
+        [
+          ("borrows_scope", borrows_scope);
+          ("origin_live", origin_live);
+          ("loans_live", loans_live);
+          ("origin_contains_loan", origin_contains_loan);
+        ] ->
+        let* borrows_scope = list_of_json int_of_json ctx borrows_scope in
+        let* origin_live = list_of_json int_of_json ctx origin_live in
+        let* loans_live = list_of_json int_of_json ctx loans_live in
+        let* origin_contains_loan =
+          list_of_json
+            (pair_of_json int_of_json int_of_json)
+            ctx origin_contains_loan
+        in
+        Ok
+          ({ borrows_scope; origin_live; loans_live; origin_contains_loan }
+            : polonius_state)
     | _ -> Error "")
 
 and preset_of_json (ctx : of_json_ctx) (js : json) : (preset, string) result =

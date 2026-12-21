@@ -35,7 +35,7 @@ fn cli_exports_actual_statements_actions_and_graphs() {
     );
     let json: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(output.0.join("analysis.json")).unwrap()).unwrap();
-    assert_eq!(json["schema_version"], 3);
+    assert_eq!(json["schema_version"], 5);
     assert!(json["source"].as_str().unwrap().contains("let r = &mut x;"));
     let points = json["points"].as_array().unwrap();
     assert_eq!(points.len(), 10);
@@ -77,15 +77,12 @@ fn cli_exports_actual_statements_actions_and_graphs() {
     for point in points {
         let steps = point["steps"].as_array().unwrap();
         assert_eq!(steps[0]["kind"], "initial");
-        let phases: Vec<_> = steps
-            .iter()
-            .filter(|s| s["kind"] == "phase")
-            .map(|s| s["phase"].as_str().unwrap())
-            .collect();
-        assert_eq!(
-            phases,
-            ["pre_operands", "post_operands", "pre_main", "post_main"]
-        );
+        for operation in steps.split_inclusive(|step| step["kind"] == "phase" && step["phase"] == "post_main") {
+            assert_eq!(operation[0]["kind"], "initial");
+            let phases: Vec<_> = operation.iter().filter(|step| step["kind"] == "phase")
+                .map(|step| step["phase"].as_str().unwrap()).collect();
+            assert_eq!(phases, ["pre_operands", "post_operands", "pre_main", "post_main"]);
+        }
         for step in steps {
             assert!(output.0.join(step["dot"].as_str().unwrap()).is_file());
         }
@@ -98,7 +95,7 @@ fn cli_exports_actual_statements_actions_and_graphs() {
     let steps = write["steps"].as_array().unwrap();
     let pre_main = steps
         .iter()
-        .find(|s| s["kind"] == "phase" && s["phase"] == "pre_main")
+        .find(|s| s["erased_read_index"].is_null() && s["kind"] == "phase" && s["phase"] == "pre_main")
         .unwrap();
     let dot = fs::read_to_string(output.0.join(pre_main["dot"].as_str().unwrap())).unwrap();
     assert!(dot.contains("(*r): W"));
@@ -125,18 +122,21 @@ fn cli_exports_actual_statements_actions_and_graphs() {
 #[test]
 fn unsupported_function_produces_no_success_artifact() {
     let output = Output::new("unsupported");
+    let temp = tempfile::tempdir().unwrap();
+    let input = temp.path().join("unsupported.ullbc");
+    let archive = include_str!("fixtures/mutable_borrow.ullbc");
+    assert_eq!(archive.matches("\"unsupported\":null").count(), 1);
+    fs::write(&input, archive.replacen("\"unsupported\":null",
+        "\"unsupported\":\"borrowck adapter: projection information lost\"", 1)).unwrap();
     let status = Command::new(env!("CARGO_BIN_EXE_ullbc-pcg"))
-        .args([
-            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/borrows.ullbc"),
-            "--function",
-            "overwrite_reference",
-            "--output",
-        ])
+        .arg(input)
+        .arg("--output")
         .arg(&output.0)
         .output()
         .unwrap();
     assert!(!status.status.success());
-    assert!(String::from_utf8_lossy(&status.stderr).contains("Unsupported"));
+    let diagnostic = String::from_utf8_lossy(&status.stderr);
+    assert!(diagnostic.contains("projection information lost"), "{diagnostic}");
     assert!(!output.0.exists());
 }
 
@@ -177,6 +177,12 @@ fn dot_labels_escape_local_names() {
     use ullbc_pcg::{Capability, Graph, LocalInfo, Place, PlaceCapability, export::dot};
     let id = LocalId::from(0);
     let graph = Graph {
+        edge_conditions: vec![],
+        initialized_referents: Default::default(),
+        expanded: Default::default(),
+        initialized_fields: Default::default(),
+        active_downcasts: Default::default(),
+        active_indices: Default::default(),
         capabilities: vec![PlaceCapability {
             place: Place::Local(id),
             capability: Capability::Exclusive,
@@ -190,6 +196,8 @@ fn dot_labels_escape_local_names() {
     let result = dot(
         &graph,
         &[LocalInfo {
+            type_regions: vec![],
+            fields: vec![],
             id,
             name: Some("a\"\\\nb".into()),
         }],

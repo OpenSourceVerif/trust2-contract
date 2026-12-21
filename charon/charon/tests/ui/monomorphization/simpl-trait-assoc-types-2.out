@@ -271,6 +271,34 @@ impl Trait for usize {
     vtable: {impl Trait for usize}::{vtable}
 }
 
+fn test_crate::main::{promoted_const}() -> &'_ usize
+{
+    let _0: &'0 usize; // return
+    let _1: usize; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = const 42usize
+    _0 = &_1
+    return
+}
+
+const test_crate::main::{promoted_const}: &'_ usize = test_crate::main::{promoted_const}()
+
+fn test_crate::main::{promoted_const}#1() -> &'_ i32
+{
+    let _0: &'0 i32; // return
+    let _1: i32; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = const 42i32
+    _0 = &_1
+    return
+}
+
+const test_crate::main::{promoted_const}#1: &'_ i32 = test_crate::main::{promoted_const}#1()
+
 // Full name: test_crate::main
 fn main()
 {
@@ -289,19 +317,7 @@ fn main()
     let _12: &'21 i32; // anonymous local
     let _13: unsafe fn(&'8 (dyn Trait<Item = bool> + '9)); // anonymous local
     let _14: unsafe fn(&'18 (dyn Trait<Item = u32> + '19)); // anonymous local
-    let _15: &'22 i32; // anonymous local
-    let _16: &'29 usize; // anonymous local
-    let _17: &'36 i32; // anonymous local
-    let _18: i32; // anonymous local
-    let _19: &'37 usize; // anonymous local
-    let _20: usize; // anonymous local
 
-    storage_live(_15)
-    storage_live(_17)
-    storage_live(_18)
-    _18 = const 42i32
-    _17 = &_18
-    _15 = move _17
     storage_live(_0)
     storage_live(_11)
     storage_live(_12)
@@ -309,7 +325,7 @@ fn main()
     storage_live(a)
     storage_live(_2)
     storage_live(_3)
-    _12 = move _15
+    _12 = copy test_crate::main::{promoted_const}#1
     _3 = &(*_12)
     _2 = &(*_3)
     a = unsize_cast<&'6 i32, &'23 (dyn Trait<Item = bool> + '24), &{impl Trait for i32}::{vtable}>(move _2)
@@ -324,18 +340,12 @@ fn main()
     ↳⚡ storage_dead(_12)
         storage_dead(_11)
         unwind_continue
-    storage_live(_16)
-    storage_live(_19)
-    storage_live(_20)
-    _20 = const 42usize
-    _19 = &_20
-    _16 = move _19
     storage_dead(_5)
     storage_dead(_4)
     storage_live(b)
     storage_live(_7)
     storage_live(_8)
-    _11 = move _16
+    _11 = copy test_crate::main::{promoted_const}
     _8 = &(*_11)
     _7 = &(*_8)
     b = unsize_cast<&'16 usize, &'30 (dyn Trait<Item = u32> + '31), &{impl Trait for usize}::{vtable}>(move _7)
@@ -357,12 +367,6 @@ fn main()
     storage_dead(a)
     storage_dead(_12)
     storage_dead(_11)
-    storage_dead(_20)
-    storage_dead(_19)
-    storage_dead(_18)
-    storage_dead(_17)
-    storage_dead(_16)
-    storage_dead(_15)
     storage_dead(_14)
     storage_dead(_13)
     return

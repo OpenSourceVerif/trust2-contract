@@ -40,9 +40,10 @@ impl<'tcx> ItemTransCtx<'tcx, '_> {
         def: &hax::FullDef<'tcx>,
         n_args: usize,
     ) -> Vec<Option<String>> {
-        let Ok(Some(body)) = self.get_mir(def.this(), span) else {
+        let Ok(Some(loaded)) = self.get_mir(def.this(), span) else {
             return vec![None; n_args];
         };
+        let body = loaded.body;
         body.local_decls
             .iter_enumerated()
             .skip(1)

@@ -27,6 +27,8 @@ pub enum Error {
     LoopInvariantPosition,
     NestedSpec,
     VariadicFunc,
+    TrustedSignature,
+    TrustedRecursive,
 }
 
 impl error::Error for Error {}
@@ -63,6 +65,16 @@ impl Display for Error {
             Error::LoopInvariantPosition => write!(f, "loop invariant outside the loop head"),
             Error::NestedSpec => write!(f, "nested specification"),
             Error::VariadicFunc => write!(f, "variadic function"),
+            Error::TrustedSignature => write!(
+                f,
+                "`#[trusted]` supports by-value fixed-width integers, bool, char, and unit",
+            ),
+            Error::TrustedRecursive => {
+                write!(
+                    f,
+                    "`#[trusted]` is not supported in a recursive function group"
+                )
+            }
         }
     }
 }

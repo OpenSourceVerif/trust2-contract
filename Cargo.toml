@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "cargo-verify",
+    "pipeline-viz",
     "trust2-contract",
     "trust2-contract-macros",
     "utils",

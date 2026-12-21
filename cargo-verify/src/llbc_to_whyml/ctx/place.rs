@@ -122,7 +122,11 @@ impl<'a> Ctx<'a> {
                     translate_field_proj(base, *proj_kind, *field_id)
                 }
                 ProjectionElem::PtrMetadata => todo!(),
-                ProjectionElem::Index { .. } | ProjectionElem::Subslice { .. } => unreachable!(),
+                ProjectionElem::Index { .. }
+                | ProjectionElem::ConstantIndex { .. }
+                | ProjectionElem::Subslice { .. } => {
+                    unreachable!("Charon's index-to-function-calls pass lowers index projections")
+                }
             }
         };
         match &place.kind {

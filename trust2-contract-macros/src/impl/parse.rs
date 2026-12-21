@@ -1,8 +1,8 @@
-use proc_macro2::{Group, Ident, Spacing, TokenStream, TokenTree};
+use proc_macro2::{Delimiter, Group, Ident, Spacing, TokenStream, TokenTree};
 use quote::quote;
 use syn::{
-    Error, Expr, ExprClosure, Pat, Result, Token,
-    parse::{Parse, ParseStream, discouraged::Speculative},
+    Error, Expr, ExprClosure, ExprRange, Pat, RangeLimits, Result, Token, Type,
+    parse::{Parse, ParseStream, Parser, discouraged::Speculative},
     parse_quote,
     punctuated::Punctuated,
 };
@@ -43,7 +43,7 @@ pub type Conditions = Punctuated<Condition, Token![;]>;
 
 /// A closure body may start with a condition-list binding, which is not a Rust
 /// closure expression. Recognize the closure header before parsing that clause.
-pub fn postcondition(input: ParseStream<'_>) -> Result<Expr> {
+fn parse_postcondition(input: ParseStream<'_>) -> Result<Expr> {
     let fork = input.fork();
     let mut header = TokenStream::new();
     while !fork.is_empty() && !fork.peek(Token![;]) {
@@ -119,6 +119,98 @@ pub fn lower_conditions(
     syn::parse2(predicate)
 }
 
+pub struct Instantiation {
+    pub name: Ident,
+    pub ty: Type,
+    pub predicate: Expr,
+    pub witness: Expr,
+}
+
+impl Parse for Instantiation {
+    fn parse(input: ParseStream<'_>) -> Result<Self> {
+        input.parse::<Token![|]>()?;
+        let name = input.parse()?;
+        input.parse::<Token![:]>()?;
+        let ty = input.parse()?;
+        input.parse::<Token![|]>()?;
+        let predicate = input.parse()?;
+        input.parse::<Token![;]>()?;
+        let witness = input.parse()?;
+        input.parse::<Option<Token![;]>>()?;
+        Ok(Self {
+            name,
+            ty,
+            predicate,
+            witness,
+        })
+    }
+}
+
+pub enum EachDomain {
+    Guard(Expr),
+    Range {
+        start: Box<Expr>,
+        end: Box<Expr>,
+        limits: RangeLimits,
+    },
+}
+
+/// The argument of `each!`: `i: T; guard; body`, or `i: T in lo..hi; body`.
+pub struct Each {
+    pub var: Ident,
+    pub ty: Type,
+    pub domain: EachDomain,
+    pub body: Expr,
+}
+
+impl Parse for Each {
+    fn parse(input: ParseStream) -> Result<Self> {
+        let var = input.parse()?;
+        input.parse::<Token![:]>()?;
+        let ty = input.parse()?;
+        let domain = if input.parse::<Option<Token![in]>>()?.is_some() {
+            let range: ExprRange = input.parse()?;
+            if range.start.is_none() || range.end.is_none() {
+                return Err(Error::new_spanned(
+                    range,
+                    "the range of `each!` needs both bounds, as in `0..n`",
+                ));
+            }
+            EachDomain::Range {
+                start: range.start.unwrap(),
+                end: range.end.unwrap(),
+                limits: range.limits,
+            }
+        } else {
+            input.parse::<Token![;]>()?;
+            EachDomain::Guard(input.parse()?)
+        };
+        input.parse::<Token![;]>()?;
+        let body = input.parse()?;
+        Ok(Self {
+            var,
+            ty,
+            domain,
+            body,
+        })
+    }
+}
+
+pub(crate) fn precondition(tokens: TokenStream) -> syn::Result<Expr> {
+    let mut conditions = Conditions::parse_terminated.parse2(tokens)?.into_iter();
+    let Some(first) = conditions.next() else {
+        return Err(Error::new(
+            proc_macro2::Span::call_site(),
+            "expected at least one precondition",
+        ));
+    };
+    lower_conditions(first, conditions)
+}
+
+pub(crate) fn postcondition(tokens: TokenStream) -> syn::Result<Expr> {
+    parse_postcondition.parse2(tokens)
+}
+
 /// Tracks preceding punctuation so member accesses (`x.implies`) and path segments (`a::implies`)
 /// are never rewritten as free specification keywords.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -145,7 +237,8 @@ pub fn replace_keywords(
 ) -> TokenStream {
     let mut new_tokens = TokenStream::new();
     let mut prev = PrevPunct::None;
-    for token in old_tokens {
+    let mut tokens = old_tokens.into_iter().peekable();
+    while let Some(token) = tokens.next() {
         match token {
             TokenTree::Group(group) => {
                 prev = PrevPunct::None;
@@ -160,6 +253,18 @@ pub fn replace_keywords(
             {
                 prev = PrevPunct::None;
                 new_tokens.extend(quote! { ::#crate_name_ident::internal::#ident });
+                // Capture a shared borrow of the parameter, even under a quantifier.
+                // Only handle free calls here, never object.old(p) or module::old(p).
+                if ident == "old"
+                    && let Some(TokenTree::Group(group)) = tokens.peek()
+                    && group.delimiter() == Delimiter::Parenthesis
+                {
+                    let arg = replace_keywords(group.stream(), keywords, crate_name_ident);
+                    let mut borrowed = Group::new(Delimiter::Parenthesis, quote! { &(#arg) });
+                    borrowed.set_span(group.span());
+                    new_tokens.extend([TokenTree::Group(borrowed)]);
+                    tokens.next();
+                }
             }
             TokenTree::Punct(ref punct) => {
                 prev = match punct.as_char() {
@@ -197,7 +302,49 @@ mod tests {
     use super::super::{POSTCONDITION_KEYWORDS, crate_name_ident};
     use super::*;
 
-    use syn::{Expr, parse::Parser, parse2 as parse};
+    use syn::{Expr, parse2 as parse};
+
+    #[test]
+    fn each_with_guard() {
+        let each: Each = parse(quote! { i: usize; i < n; a[i] > 0 }).unwrap();
+        assert_eq!(each.var, "i");
+        let EachDomain::Guard(guard) = each.domain else {
+            panic!("expected a guard")
+        };
+        assert_eq!(guard, parse_quote! { i < n });
+        assert_eq!(each.body, parse_quote! { a[i] > 0 });
+    }
+
+    #[test]
+    fn each_with_range() {
+        let each: Each = parse(quote! { i: u32 in lo..hi; a }).unwrap();
+        let EachDomain::Range { start, end, limits } = each.domain else {
+            panic!("expected a range")
+        };
+        assert_eq!(*start, parse_quote! { lo });
+        assert_eq!(*end, parse_quote! { hi });
+        assert!(matches!(limits, RangeLimits::HalfOpen(_)));
+
+        let each: Each = parse(quote! { i: u32 in 0..=9; a }).unwrap();
+        let EachDomain::Range { limits, .. } = each.domain else {
+            panic!("expected a range")
+        };
+        assert!(matches!(limits, RangeLimits::Closed(_)));
+    }
+
+    #[test]
+    fn each_rejects_malformed_arguments() {
+        for each in [
+            quote! { i: u32 in 0..; a },
+            quote! { i: u32 in ..9; a },
+            quote! { i: u32 in 0; a },
+            quote! { i; i < 9; a },
+            quote! { i: u32; a },
+            quote! { i: u32; i < 9; a; b },
+        ] {
+            assert!(parse::<Each>(each).is_err());
+        }
+    }
 
     #[test]
     fn condition_bindings_scope_over_the_suffix_and_respect_short_circuiting() {
@@ -222,7 +369,7 @@ mod tests {
         };
         let crate_name_ident = crate_name_ident();
         let expect = quote! {
-            *y == *::#crate_name_ident::internal::old(x)
+            *y == *::#crate_name_ident::internal::old(&(x))
         };
         let result = replace_keywords(expr, POSTCONDITION_KEYWORDS, &crate_name_ident);
         assert_eq!(
@@ -239,8 +386,8 @@ mod tests {
         };
         let expect = quote! {
             ::#crate_name_ident::internal::implies(flag, {
-                [::#crate_name_ident::internal::old(x), ::#crate_name_ident::internal::old(y)][0]
-                    == ::#crate_name_ident::internal::old((x + y))
+                [::#crate_name_ident::internal::old(&(x)), ::#crate_name_ident::internal::old(&(y))][0]
+                    == ::#crate_name_ident::internal::old(&((x + y)))
             })
         };
         let result = replace_keywords(expr, &["implies", "old"], &crate_name_ident);
@@ -257,6 +404,8 @@ mod tests {
             (
                 x.implies(y),
                 x.old,
+                x.old(p),
+                module::old(p),
                 foo::implies(a, b),
                 ::#crate_name_ident::internal::implies(a, b),
                 S { flag: implies(a, b) },
@@ -267,10 +416,12 @@ mod tests {
             (
                 x.implies(y),
                 x.old,
+                x.old(p),
+                module::old(p),
                 foo::implies(a, b),
                 ::#crate_name_ident::internal::implies(a, b),
                 S { flag: ::#crate_name_ident::internal::implies(a, b) },
-                0..::#crate_name_ident::internal::old(n),
+                0..::#crate_name_ident::internal::old(&(n)),
             )
         };
         let once = replace_keywords(expr, &["implies", "old"], &crate_name_ident);

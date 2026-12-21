@@ -4,7 +4,7 @@
 
 语句标注描述函数体内某个位置的条件。
 
-{{#syntax ContractStatement LoopInvariant}}
+{{#syntax ContractStatement LoopInvariant Lemma LemmaParameters Apply Instantiation}}
 
 {{#rule contract.statement.intro}}
 
@@ -26,6 +26,24 @@ pub fn check(x: u8) {
 ```
 
 断言可以由前面的假设推出。这不证明每次调用 `check` 时都有 `x < 16`。
+
+
+## 量词实例化
+
+`instantiate!(|i: T| P; value);` 要求在标注处证明谓词 `P` 在 `value` 处的实例。标注显式给出谓词和一个带类型的绑定。实参按绑定类型检查，谓词须为布尔表达式。绑定的作用域为谓词，实参按外层作用域解析。
+
+宏将实参绑定到局部变量，再用 `contract_assert!` 建立这一实例。证明可以利用当前位置已有的全称条件和其他事实。证明通过后，后续规约可使用这一实例。普通构建会擦除标注。
+
+```rust,ignore
+use trust2_contract::prelude::*;
+
+#[precondition(forall!(|i: i32| i != x || i >= 0))]
+#[postcondition(|r| r >= 0)]
+pub fn nonnegative(x: i32) -> i32 {
+    instantiate!(|i: i32| i != x || i >= 0; x);
+    x
+}
+```
 
 ## 循环不变式
 
@@ -57,3 +75,26 @@ Charon 在 LLBC 保留循环头规约及其捕获。没有回边的循环保留�
 - **后端 `llbc-why3`**：分别翻译为 WhyML `assert` 和 `assume`。
 
 具体用法与限制见[断言](assertions.md)和[假设](assumptions.md)。
+
+## 引理和应用
+
+`lemma!` 声明一个引理。即使没有调用，验证器也会证明前提可以推出结论。`apply!` 在当前位置证明前提，随后可以使用结论。
+
+```rust,ignore
+use trust2_contract::prelude::*;
+
+lemma! {
+    transitive(a: i32, b: i32, c: i32)
+    requires a <= b && b <= c;
+    ensures a <= c;
+}
+
+#[precondition(x <= y && y <= z)]
+pub fn upper_bound(x: i32, y: i32, z: i32) -> i32 {
+    apply!(transitive(x, y, z));
+    contract_assert!(x <= z);
+    z
+}
+```
+
+每个引理写一条 `requires` 和一条 `ensures`。参数类型为定宽整数、`bool` 或 `char`，实参为变量名或字面量。普通构建移除引理和应用。

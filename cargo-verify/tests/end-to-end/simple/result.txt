@@ -1,10 +1,19 @@
 exit status: ExitStatus(unix_wait_status(0))
 
 [simple]
+__trust2_lemma_transitive''_simple: ✅
 boolean_bindings''_simple: ✅
 check_loop_head''_simple: ✅
+choose''_simple: ✅
+each_bound''_simple: ✅
 increment_with_bindings''_simple: ✅
+larger''_simple: ✅
 max''_simple: ✅
+nonnegative_from_quantifier''_simple: ✅
 square''_simple: ✅
 strict_sub''_simple: ✅
+upper_bound''_simple: ✅
+use_abs''_simple: ✅
+use_clamp_contract''_simple: ✅
+use_trusted_contract''_simple: ✅
 
