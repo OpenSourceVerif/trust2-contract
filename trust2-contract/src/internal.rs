@@ -44,6 +44,6 @@ pub fn implies(_: bool, _: bool) -> bool {
 }
 
 /// Evaluates a mutable reference expression in the pre-state of a postcondition.
-pub fn old<T>(x: &mut T) -> &mut T {
+pub fn old<'a, T: ?Sized>(x: &'a &mut T) -> &'a T {
     x
 }
