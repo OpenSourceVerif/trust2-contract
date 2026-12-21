@@ -38,3 +38,16 @@ pub fn check_loop_head(x: u32) -> u32 {
 pub fn increment_with_bindings(x: u32) -> u32 {
     x + 1
 }
+
+#[precondition(let both = a && b; both)]
+#[postcondition(|r| let both = a && b; r == both; r)]
+pub fn boolean_bindings(a: bool, b: bool) -> bool {
+    let result = a && b;
+    loop_invariant! {
+        [let both = a && b; both; result == both]
+        while !result {
+            return false;
+        }
+    }
+    result
+}

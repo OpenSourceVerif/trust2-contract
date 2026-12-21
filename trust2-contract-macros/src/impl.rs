@@ -51,37 +51,9 @@ pub fn postcondition(expr: TokenStream, item: TokenStream) -> TokenStream {
     let crate_name_ident = crate_name_ident();
     let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
     let expr = parse::replace_keywords(expr, POSTCONDITION_KEYWORDS, &crate_name_ident);
-    let conditions = match parse::Conditions::parse_terminated.parse2(expr) {
-        Ok(conditions) => conditions,
+    let expr = match parse::postcondition.parse2(expr) {
+        Ok(expr) => expr,
         Err(err) => return err.into_compile_error(),
-    };
-    let is_list = conditions.trailing_punct() || conditions.len() > 1;
-    let mut conditions = conditions.into_iter();
-    let Some(expr) = conditions.next() else {
-        return Error::new(Span::call_site(), "expected at least one postcondition")
-            .into_compile_error();
-    };
-    let starts_with_binding =
-        matches!(&expr, Expr::Closure(closure) if matches!(*closure.body, Expr::Let(_)));
-    let expr = if is_list || starts_with_binding {
-        let Expr::Closure(mut closure) = expr else {
-            return Error::new_spanned(
-                expr,
-                "a postcondition list must start with a return-value closure",
-            )
-            .into_compile_error();
-        };
-        if conditions.len() != 0 || starts_with_binding {
-            let body = match parse::lower_conditions(*closure.body, conditions) {
-                Ok(body) => body,
-                Err(err) => return err.into_compile_error(),
-            };
-            // An explicit closure return type requires a block body in Rust.
-            closure.body = Box::new(parse_quote! { { #body } });
-        }
-        Expr::Closure(closure)
-    } else {
-        expr
     };
     let mut item = parse_macro_input!(item as ItemFn);
 
@@ -311,7 +283,9 @@ mod tests {
             loop_invariant(quote! { [let unused = 1;] loop { break; } }),
         ] {
             assert!(
-                result.to_string().contains("expected a Boolean condition after"),
+                result
+                    .to_string()
+                    .contains("expected a Boolean condition after"),
                 "{result}",
             );
         }
