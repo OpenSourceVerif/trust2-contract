@@ -39,6 +39,11 @@ pub struct CliOpts {
     #[clap(long, conflicts_with_all = ["skip_borrowck", "monomorphize", "monomorphize_mut", "precise_drops", "targets"])]
     #[serde(default)]
     pub export_borrowck: bool,
+    /// Include DatafrogOpt origin liveness, loan liveness and containment at every
+    /// start/mid boundary of the matching borrow-checking MIR.
+    #[clap(long, requires = "export_borrowck")]
+    #[serde(default)]
+    pub export_polonius: bool,
     /// Whether to precisely translate drops and drop-related code. For this, we add explicit
     /// `Destruct` bounds to all generic parameters and set the MIR level to at least `elaborated`.
     ///

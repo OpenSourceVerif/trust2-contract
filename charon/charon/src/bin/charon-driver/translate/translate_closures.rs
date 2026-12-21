@@ -324,8 +324,18 @@ impl<'tcx> ItemTransCtx<'tcx, '_> {
         let closure_kind = translate_closure_kind(&args.kind);
         Ok(match (target_kind, closure_kind) {
             (Fn, Fn) | (FnMut, FnMut) | (FnOnce, FnOnce) => {
-                // Translate the function's body normally
+                // Signature types cache the closure's bound captures. The checked
+                // body translation must instead freshen those capture slots.
+                let signature_cache = self
+                    .t_ctx
+                    .translated
+                    .options
+                    .export_borrowck
+                    .then(|| mem::take(&mut self.innermost_binder_mut().type_trans_cache));
                 let mut body = self.translate_def_body(span, def);
+                if let Some(cache) = signature_cache {
+                    self.innermost_binder_mut().type_trans_cache = cache;
+                }
                 // The body is translated as if the locals are: ret value, state, arg-1,
                 // ..., arg-N, rest...
                 // However, there is only one argument with the tupled closure arguments;
@@ -334,23 +344,47 @@ impl<'tcx> ItemTransCtx<'tcx, '_> {
                 // arg-N, rest...
                 // We then add N statements of the form `locals[N+3] := move locals[2].N`,
                 // to destructure the arguments.
-                let Body::Unstructured(GExprBody {
+                let Body::Unstructured(unstructured) = &mut body else {
+                    return Ok(body);
+                };
+                let GExprBody {
                     locals,
                     body: blocks,
                     ..
-                }) = &mut body
-                else {
-                    return Ok(body);
-                };
+                } = unstructured;
 
                 // The (Arg1, Arg2, ..) type.
                 let tupled_ty = &signature.inputs[1];
+                let closure_arg_count = tupled_ty.as_tuple().unwrap().len();
+                // A closure signature can bind a lifetime that rustc instantiates
+                // in the checked body. Use the translated argument locals' types
+                // in the body, so its synthetic tuple carries those same regions.
+                let borrowck = match self.item_id {
+                    Some(ItemId::Fun(id)) => self
+                        .t_ctx
+                        .translated
+                        .borrowck
+                        .as_mut()
+                        .and_then(|data| data.bodies.iter_mut().find(|info| info.function_id == id)),
+                    _ => None,
+                };
+                let matching_arguments = locals.arg_count == closure_arg_count + 1;
+                let tupled_body_ty = if borrowck.is_some() && matching_arguments {
+                    Ty::mk_tuple(
+                        (0..closure_arg_count)
+                            .map(|i| locals.locals[LocalId::new(i + 2)].ty.clone())
+                            .collect(),
+                    )
+                } else {
+                    tupled_ty.clone()
+                };
 
-                blocks.dyn_visit_mut(|local: &mut LocalId| {
+                let shift = |local: &mut LocalId| {
                     if local.index() >= 2 {
                         *local += 1;
                     }
-                });
+                };
+                blocks.dyn_visit_mut(shift);
                 if let Some(ItemId::Fun(fun_id)) = self.item_id
                     && let Some(pending) = self.t_ctx.pending_specs.get_mut(&fun_id)
                 {
@@ -361,14 +395,14 @@ impl<'tcx> ItemTransCtx<'tcx, '_> {
                 locals.arg_count = 2;
                 locals.locals.push(old_locals.next().unwrap()); // ret
                 locals.locals.push(old_locals.next().unwrap()); // state
-                let tupled_arg = locals.new_var(Some("tupled_args".to_string()), tupled_ty.clone());
+                let tupled_arg =
+                    locals.new_var(Some("tupled_args".to_string()), tupled_body_ty.clone());
                 locals.locals.extend(old_locals.map(|mut l| {
                     l.index += 1;
                     l
                 }));
 
-                let untupled_args = tupled_ty.as_tuple().unwrap();
-                let closure_arg_count = untupled_args.len();
+                let untupled_args = tupled_body_ty.as_tuple().unwrap();
                 let new_stts = untupled_args.iter().cloned().enumerate().map(|(i, ty)| {
                     let nth_field = tupled_arg.clone().project(
                         ProjectionElem::Field(
@@ -388,6 +422,17 @@ impl<'tcx> ItemTransCtx<'tcx, '_> {
                 });
                 blocks[BlockId::ZERO].statements.splice(0..0, new_stts);
 
+                if let Some(info) = borrowck {
+                    if matching_arguments {
+                        crate::borrowck::adapt_closure_entry(info, closure_arg_count);
+                    } else {
+                        info.unsupported.get_or_insert_with(|| {
+                            "borrowck: closure tuple arity differs from MIR".into()
+                        });
+                    }
+                    info.body_fingerprint = borrowck_body_fingerprint(unstructured);
+                }
+
                 body
             }
             // Target translation:
@@ -404,7 +449,7 @@ impl<'tcx> ItemTransCtx<'tcx, '_> {
                 let Some(body) = def.this.closure_once_shim(self.hax_state()) else {
                     panic!("missing shim for closure")
                 };
-                self.translate_body(span, body, &def.source_text)
+                self.translate_body(span, body, &def.source_text, None)
             }
             // Target translation:
             //

@@ -415,7 +415,7 @@ pub struct UllbcStage {
 pub struct PcgNodeView {
     /// Stable node identifier within the graph snapshot.
     pub id: Box<str>,
-    /// Node category (`place`, `deref_place`, `lifetime_proj`, `caller_proj`, `prev_ref`).
+    /// Node category for places, lifetime projections, snapshots, and coupled calls.
     pub kind: &'static str,
     /// Display label (`p: E`, `p.x: ∅`, `(*r): E`, `r|'0`).
     pub label: Box<str>,
@@ -434,7 +434,7 @@ pub struct PcgEdgeView {
     pub from: Box<str>,
     /// Target `PcgNodeView::id`.
     pub to: Box<str>,
-    /// Edge category (`field`, `borrow_mut`, `borrow_shared`, `deref`, `borrow_flow`, `call_abstraction`, `alias`).
+    /// Edge category for expansions, borrows, flows, abstractions, and derived aliases.
     pub kind: &'static str,
     /// Edge label (`field`, `bw0: mut '?2`, `Move`, `Copy`, `call fn#1`).
     pub label: Box<str>,
@@ -456,7 +456,7 @@ pub struct PcgGraphView {
 /// Single ordered PCG action step and its resulting post-action graph.
 #[derive(Debug, Clone, Serialize)]
 pub struct PcgActionStepView {
-    /// Action category (`expand`, `collapse`, `require`, `set_capability`, `allocate`, `deallocate`, `add_edge`, `remove_edge`, `label_projection`).
+    /// PCG action category used by the stepper.
     pub kind: &'static str,
     /// Formatted action description (`Expand p (p.x, p.y)`, `Remove Borrow &mut: {p.x} → r|'0`, ...).
     pub label: Box<str>,

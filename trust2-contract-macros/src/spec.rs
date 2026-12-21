@@ -84,7 +84,7 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
     }
     #[cfg(feature = "verify")]
     let marker = {
-        let name = crate::r#impl::crate_name_ident();
+        let name = crate::crate_name_ident();
         quote!(#[::#name::trusted])
     };
     #[cfg(not(feature = "verify"))]

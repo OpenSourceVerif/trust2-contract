@@ -57,19 +57,152 @@ and body =
 
 and body_borrowck_info = {
   function_id : fun_decl_id;
-  unsupported : string option  (** Explicit reason when the compiler adapter cannot represent this body. *);
-  body_fingerprint : string  (** Detect accidental use with a body modified after extraction. *);
+  unsupported : string option;
+      (** Explicit reason when the compiler adapter cannot represent this body.
+      *)
+  body_fingerprint : string;
+      (** Detect accidental use with a body modified after extraction. *)
   loans : borrowck_loan list;
   points : borrowck_point list;
   reference_regions : borrowck_reference_region list;
-  outlives : borrowck_outlives list  (** Evaluated NLL outlives relation, restricted to the exported regions. *)
+  outlives : borrowck_outlives list;
+      (** Evaluated NLL outlives relation, restricted to the exported regions
+          and optionally the universal ['static] anchor for inferred type
+          arguments. *)
+  mir_locals : int option list;
+      (** Local indices in the borrow-checking MIR, indexed by the current ULLBC
+          local. A local introduced by Charon has no original MIR index. *)
+  nested_type_regions : borrowck_type_region list;
+      (** Free region occurrences inside each local's type, in addition to the
+          outermost reference already recorded by [reference_regions]. *)
+  polonius : body_polonius_facts option;
+  call_signatures : borrowck_call_signature list;
+      (** Raw MIR call signatures, indexed by the surviving point's MIR origin.
+      *)
+  promoted_constants : borrowck_promoted_constant list;
+      (** Assignments from a MIR unevaluated promoted constant, keyed by the
+          original operation. *)
+  static_constants : borrowck_static_constant list;
+      (** Assignments from a MIR scalar reference to immutable static storage.
+      *)
+  string_operands : ((int * int) * int option * int) list;
+      (** Original MIR string slices and their inference regions. The operand
+          index is None for a direct assignment, or the actual call argument. *)
+  edge_checkpoints : borrowck_edge_checkpoints list;
+      (** MIR program points on a contracted ULLBC branch, in execution order.
+      *)
+  mir_nll_live_locals : ((int * int) * int list) list;
+      (** Root locals live before a MIR Goto, FalseEdge, or call translated to a
+          panic abort. Local numbers are from the borrow-checking MIR and
+          survive ULLBC renumbering. *)
+  mir_allocated_local_order : ((int * int) * (int * bool) list) list;
+      (** Order of the original allocated locals when all storage states agree.
+          The flag identifies unit, never, or completely unmentioned temporary
+          slots. Each remains a single leaf even if Charon removes its local
+          declaration. *)
+  mir_field_moves : borrowck_field_move list;
+      (** Borrow-checking types on direct field moves. MIR may attach a
+          different inference region to a field use than to the field of its
+          local declaration. *)
+  mir_capture_uses : borrowck_capture_use list;
+      (** Region variables of capture fields as typed at an executable MIR use.
+          All coordinates refer to the original borrow-checking body. *)
+  empty_false_unwinds : borrowck_false_unwind list;
+      (** Empty MIR false-unwind terminators with unchanged loan scope and no
+          invalidations. A Charon merge records the surviving block only when
+          the erased terminator was its shared natural-loop header. *)
+  mir_checkpoint_loop_heads : (int * int list) list;
+      (** Original MIR loop heads enclosing blocks that can be contracted into
+          an edge. *)
+}
+
+(** Polonius uses the compiler region and loan IDs of this body. Repeated point
+    states are interned, including those for MIR operations erased by Charon. *)
+and body_polonius_facts = {
+  algorithm : string;
+  mir_body : string;
+      (** Def-path of the actual rustc body, including closure and const bodies.
+      *)
+  local_regions : int option list list;
+      (** Ordered distinct regions carried by each MIR local's value. A
+          non-inference region has no numeric RegionVid and remains explicit. *)
+  loan_regions : int list;
+  states : polonius_state list;
+  locations : polonius_mir_point list;
+  outlives : borrowck_outlives list;
+}
+
+and borrowck_call_arg_region = { region : int; invariant : bool }
+
+and borrowck_call_outlives = {
+  from_arg : int;
+  from_slot : int;
+  to_arg : int option;
+      (** None identifies the return place; otherwise this is a MIR argument
+          index. *)
+  to_slot : int;
+}
+
+(** Region projection slots for one raw MIR Call, independent of ULLBC passes.
+*)
+and borrowck_call_signature = {
+  mir_origin : int * int;
+  source : string;
+      (** Either [callee-signature] or [caller-outlives] for an indirect call.
+      *)
+  unsupported : string option;
+  inputs : borrowck_call_arg_region list list;
+  output : int list;
+  outlives : borrowck_call_outlives list;
+      (** Every proven parameter-to-parameter/return relation, before filtering
+          destinations by parameter variance. *)
+}
+
+and borrowck_capture_use = {
+  mir_origin : int * int;
+  mir_local : int;
+  path : mir_place_step list;
+      (** Prefix from the root through the selected closure field, inclusive. *)
+  operand_regions : int list;
+}
+
+and borrowck_checkpoint = {
+  mir_origin : int * int;
+  before : int list;
+  terminator : bool;
 }
 
 and borrowck_data = {
   schema_version : int;
   producer : string;
   stage : string;
-  bodies : body_borrowck_info list
+  bodies : body_borrowck_info list;
+}
+
+and borrowck_edge_checkpoints = {
+  from : Generated_UllbcAst.block_id;
+  to_ : Generated_UllbcAst.block_id;
+  points : borrowck_checkpoint list;
+}
+
+and borrowck_false_unwind = {
+  mir_block : int;
+  real_target : int;
+  before : int list;
+  folded_into : Generated_UllbcAst.block_id option;
+}
+
+and borrowck_field_move = {
+  mir_origin : int * int;
+  mir_local : int;
+  field_path : int list;
+      (** Field indices from the local down to the moved place, excluding
+          dereferences and downcasts. *)
+  operand_regions : int list;
+  nll_loans : int list;
+      (** Loans whose region outlives at least one use region under NLL. The
+          consumer intersects these ids with the loans in scope at its query
+          point. *)
 }
 
 and borrowck_loan = {
@@ -78,32 +211,84 @@ and borrowck_loan = {
   borrowed : local_id;
   assigned : local_id;
   is_mutable : bool;
-  region : int
+  region : int;
 }
 
 and borrowck_location = {
   block : Generated_UllbcAst.block_id;
-  statement_index : int
+  statement_index : int;
 }
 
-and borrowck_outlives = {
-  longer : int;
-  shorter : int
-}
+and borrowck_outlives = { longer : int; shorter : int }
 
 and borrowck_point = {
   location : borrowck_location;
-  synthetic : bool  (** True for inserted operations with no loan effect (storage markers and
-        unit initialization). Both sets equal the before-state at the insertion
-        boundary; locations always name the final ULLBC.
-     *);
-  before : int list  (** rustc Borrows state before/after the primary effect, NOT PCG phases. *);
-  after : int list
+  synthetic : bool;
+      (** True for inserted operations with no loan effect (storage markers and
+          unit initialization). Both sets equal the before-state at the
+          insertion boundary; locations always name the final ULLBC. *)
+  before : int list;
+      (** rustc Borrows state before/after the primary effect, NOT PCG phases.
+      *)
+  after : int list;
+  mir_origin : (int * int) option;
+      (** Block and operation index in the exact rustc borrow-checking body. A
+          synthetic operation has no MIR origin. CFG rewrites carry this
+          identity. *)
+  mir_goto_target : int option;
+      (** Normal target in the original MIR of a Goto or FalseEdge terminator.
+      *)
+  polonius : polonius_point option;
+      (** Interned DatafrogOpt states. Synthetic no-effect operations use their
+          insertion boundary for both states. Actual MIR operations retain both.
+      *)
+  erased_reads_before : local_id list;
+      (** Reference locals used by MIR FakeRead operations erased immediately
+          before this operation. They affect backwards liveness across the
+          boundary. *)
+  erased_local_reads : erased_local_read list;
+      (** Ordered MIR FakeRead and local PlaceMention operations at this
+          boundary. *)
+  activates : int list;
+      (** Loans activated by rustc at this program point (prior to operand
+          effects). *)
+  pointer_metadata : mir_pointer_metadata option;
+      (** Interpretation of an original MIR pointer-metadata operation. ULLBC
+          represents the fake pointer as a shared raw pointer and a metadata
+          read as a field copy, regardless of how MIR accesses its operand. Also
+          records when rustc proves an associated-type borrow has a sized
+          referent even though its layout remains symbolic in ULLBC. *)
 }
 
-and borrowck_reference_region = {
+(** The ordered compiler regions of a promoted operand's own type, in the
+    enclosing function. These can differ from the assigned local's regions. *)
+and borrowck_promoted_constant = {
+  mir_origin : int * int;
+  global : global_decl_id;
+  promoted : int;
+  regions : int list;
+}
+
+and borrowck_reference_region = { local : local_id; region : int }
+
+and borrowck_static_constant = {
+  mir_origin : int * int;
+  global : global_decl_id;
+  regions : int list;
+}
+
+and borrowck_type_region = {
   local : local_id;
-  region : int
+  type_arguments : int list;
+      (** Child type indices: the referent/element is child 0, tuple components
+          and generic type arguments use their respective declaration order. An
+          associated type numbers its trait arguments before its own arguments.
+      *)
+  region_argument : int;
+      (** Reference lifetime (slot 0), or index among the node's lifetime
+          arguments. An associated type numbers trait lifetimes before its own
+          lifetimes. *)
+  region : int;  (** RegionVid in this function's borrow-checking MIR. *)
 }
 
 and cli_options = {
@@ -111,8 +296,12 @@ and cli_options = {
       (** Extract the unstructured LLBC (i.e., don't reconstruct the
           control-flow) *)
   export_borrowck : bool;
-      (** Export NLL facts adapted through normal transformations to final ULLBC.
-          Unsupported adaptations (including LLBC facts) are reported explicitly. *)
+      (** Export NLL facts adapted through normal transformations to final
+          ULLBC. Unsupported adaptations (including LLBC facts) are reported
+          explicitly. *)
+  export_polonius : bool;
+      (** Include DatafrogOpt origin liveness, loan liveness and containment at
+          every start/mid boundary of the matching borrow-checking MIR. *)
   precise_drops : bool;
       (** Whether to precisely translate drops and drop-related code. For this,
           we add explicit [Destruct] bounds to all generic parameters and set
@@ -301,6 +490,30 @@ and declaration_group =
   | MixedGroup of item_id g_declaration_group
       (** Anything that doesn't fit into these categories. *)
 
+and erased_local_read = {
+  mir_origin : int * int;
+  mir_local : int;
+  local : local_id option;
+      (** None only for an unused unit slot eliminated by Charon. *)
+  projections : erased_place_projection list;
+      (** Ordered projection path on the translated local. Old and plain-local
+          reads have an empty path. *)
+  before : int list;
+      (** The loan set at this read, which can differ from the next retained
+          operation. *)
+  is_place_mention : bool;
+      (** A MIR PlaceMention keeps the local live without requiring read
+          permission. Earlier exports recorded only FakeRead here. *)
+}
+
+and erased_place_projection =
+  | ErasedReadDeref
+  | ErasedReadAdtField of type_decl_id * variant_id option * field_id
+      (** Fields:
+          - [type_id]
+          - [variant]
+          - [field] *)
+
 (** A function definition *)
 and fun_decl = {
   def_id : fun_decl_id;
@@ -346,10 +559,44 @@ and mir_level =
       (** The MIR after optimizations. Charon disables all the optimizations it
           can, so this is sensibly the same MIR as the elaborated MIR. *)
 
+and mir_place_step =
+  | MirPlaceDeref
+  | MirPlaceField of int
+  | MirPlaceDowncast of int
+  | MirPlaceIndex of int
+  | MirPlaceConstantIndex of int * int * bool
+      (** Fields:
+          - [offset]
+          - [min_length]
+          - [from_end] *)
+  | MirPlaceSubslice of int * int * bool
+      (** Fields:
+          - [from]
+          - [to]
+          - [from_end] *)
+
+and mir_pointer_metadata =
+  | FakeRawPointer
+  | CopyPointer
+  | MovePointer
+  | SizedAssociatedBorrow
+
 and monomorphize_mut =
   | All  (** Monomorphize any item instantiated with [&mut]. *)
   | ExceptTypes
       (** Monomorphize all non-typedecl items instantiated with [&mut]. *)
+
+and polonius_mir_point = { mir_origin : int * int; start : int; mid : int }
+and polonius_point = { start : int; mid : int }
+
+and polonius_state = {
+  borrows_scope : int list;
+      (** Rustc Borrows scope at this same boundary, distinct from loans_live.
+      *)
+  origin_live : int list;
+  loans_live : int list;
+  origin_contains_loan : (int * int) list;
+}
 
 (** Presets to make it easier to tweak options without breaking dependent
     projects. Eventually we should define semantically-meaningful presets
@@ -423,12 +670,13 @@ and translated_crate = {
   type_decls : type_decl type_decl_id_map;
       (** The type definitions (structs, enums, ...). *)
   fun_decls : fun_decl fun_decl_id_map;
-  borrowck : borrowck_data option;
-      (** NLL facts adapted to final ULLBC; unavailable adaptations are explicit. *)
       (** The function definitions.
 
           Each item with a body becomes a function: actual functions, methods,
           and unevaluated consts/statics. *)
+  borrowck : borrowck_data option;
+      (** NLL facts adapted to final ULLBC; unavailable adaptations are
+          explicit. *)
   global_decls : global_decl global_decl_id_map;
       (** The global definitions, which are constants, statics, and thread
           locals. *)

@@ -68,28 +68,6 @@ pub fn nonnegative(x: i32) -> i32 {
 }
 ```
 
-{{#rule contract.function.boundary}}
-
-## Implementation boundaries <a id="contract.function.boundary-title"></a>
-
-- **Frontend `rust-llbc`**: supports preconditions/postconditions on ordinary functions and methods with bodies.
-- **Backend `llbc-why3`**: supports basic scalar-function contract verification; generic functions and trait declarations still have translation limitations.
-
-### Remaining work
-
-**Bodyless declarations (frontend).** Macros currently carry conditions through the function body, so this form cannot expand:
-
-```rust,ignore
-trait Reader {
-    #[postcondition(|result| result <= 100)]
-    fn read(&self) -> u8;
-}
-```
-
-Conditions need to be stored on the method declaration for later handling of implementations and calls. How implementations inherit contracts, and whether they may strengthen guarantees, remains to be defined.
-
-**Special function forms (frontend).** Expanding `#[precondition(x < 100)] const fn f(x: u32) -> u32 { x }` calls non-constant helper functions. Extracting `#[postcondition(|r| r > 0)] async fn f() -> u32 { 1 }` encounters unsupported coroutine types. Supporting these forms requires accommodation of constant contexts and of the value obtained when an async function completes, respectively.
-
 ## Contracts for existing functions
 
 `spec!` declares a forwarding function with a contract. A qualified path selects the target. Rust checks the call, which passes each parameter in declaration order.
@@ -111,3 +89,68 @@ pub fn use_abs(x: i32) -> i32 {
 ```
 
 Only calls through `abs_nonnegative` use this specification. Direct calls to `i32::abs` are unchanged. The signature limits and semantics of `#[trusted]` apply. Callers prove the preconditions and the author guarantees the postconditions.
+
+## Ghost inputs and results
+
+Use `#[ghost(...)]` above the contract attributes to declare proof-only scalar inputs and,
+optionally, one result. The result has an explicit witness. Its binder (here `value`)
+names the ordinary return value in the witness expression.
+
+```rust,ignore
+use trust2_contract::prelude::*;
+
+#[ghost(expected: i32 => witness: i32 = |value| value)]
+#[precondition(x == expected)]
+#[postcondition(|r| r == expected && witness == r)]
+pub fn checked(x: i32) -> i32 {
+    x
+}
+
+#[ghost]
+#[postcondition(|r| r == 7)]
+pub fn caller() -> i32 {
+    ghost!(let (answer, proof_value) = checked(7); 7);
+    contract_assert!(proof_value == 7);
+    answer
+}
+```
+
+Inside a function annotated with `#[ghost]`, use `ghost!(let r = f(x); g);` for a call
+with ghost inputs and no ghost result. For a function with only a ghost result, use
+`ghost!(let (r, g) = f(x));`. Ghost parameters are available in the callee's preconditions,
+postconditions, and inline assertions or assumptions. A ghost result is available in the
+callee's postconditions. The caller's binding is visible after the call in its enclosing
+block, in inline assertions or assumptions and as an input to another ghost call.
+Ghost bindings have lexical scope in these proof contexts. A Rust binding with the same
+name shadows the ghost binding within the Rust binding's scope.
+
+Ghost arguments and witnesses are scalar names or literals. Supported ghost types are
+`bool`, `char`, and the fixed-width signed and unsigned Rust integers. Ghost signatures
+apply to safe, synchronous, non-generic Rust functions with bodies. Write ghost calls and
+proof annotations directly in the annotated function or its nested blocks.
+
+The verification build passes the ghost inputs and proves the postconditions for the
+computed witness. Ordinary builds retain the original Rust signature and execute the
+ordinary call once. Ghost operands, witnesses, and proof bindings are erased.
+
+{{#rule contract.function.boundary}}
+
+## Implementation boundaries <a id="contract.function.boundary-title"></a>
+
+- **Frontend `rust-llbc`**: supports preconditions/postconditions on ordinary functions and methods with bodies.
+- **Backend `llbc-why3`**: supports basic scalar-function contract verification; generic functions and trait declarations still have translation limitations.
+
+### Remaining work
+
+**Bodyless declarations (frontend).** Macros currently carry conditions through the function body, so this form cannot expand:
+
+```rust,ignore
+trait Reader {
+    #[postcondition(|result| result <= 100)]
+    fn read(&self) -> u8;
+}
+```
+
+Conditions need to be stored on the method declaration for later handling of implementations and calls. How implementations inherit contracts, and whether they may strengthen guarantees, remains to be defined.
+
+**Special function forms (frontend).** Expanding `#[precondition(x < 100)] const fn f(x: u32) -> u32 { x }` calls non-constant helper functions. Extracting `#[postcondition(|r| r > 0)] async fn f() -> u32 { 1 }` encounters unsupported coroutine types. Supporting these forms requires accommodation of constant contexts and of the value obtained when an async function completes, respectively.

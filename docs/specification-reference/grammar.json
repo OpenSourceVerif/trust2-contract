@@ -1,6 +1,6 @@
 {
   "Specification": {
-    "definition": "FunctionContract | TypeInvariant | ContractStatement | ExternalSpec",
+    "definition": "FunctionContract | TypeInvariant | ContractStatement | Lemma | LogicFunction | ExternalSpec",
     "chapter": "specifications.md"
   },
   "FunctionContract": {
@@ -24,7 +24,7 @@
     "chapter": "invariants.md"
   },
   "ContractStatement": {
-    "definition": "Assertion | Assumption",
+    "definition": "Assertion | Assumption | Apply | Instantiation",
     "chapter": "statements.md"
   },
   "Condition": {
@@ -52,7 +52,7 @@
     "chapter": "expressions.md"
   },
   "Quantifier": {
-    "definition": "(\"forall\" | \"exists\") \"!\" \"(\" QuantifierPredicate \")\"",
+    "definition": "(\"forall\" | \"exists\") \"!\" \"(\" QuantifierPredicate \")\"\n| \"each\" \"!\" \"(\" IDENTIFIER \":\" Type EachDomain \";\" Condition \")\"",
     "chapter": "quantifiers.md"
   },
   "QuantifierPredicate": {
@@ -75,6 +75,34 @@
     "definition": "\"contract_assume\" \"!\" \"(\" Condition \")\" \";\"",
     "chapter": "assumptions.md"
   },
+  "Lemma": {
+    "definition": "\"lemma\" \"!\" \"{\" IDENTIFIER \"(\" LemmaParameters? \")\"\n\"requires\" Condition \";\" \"ensures\" Condition \";\" \"}\"",
+    "chapter": "statements.md"
+  },
+  "LemmaParameters": {
+    "definition": "IDENTIFIER \":\" Type (\",\" IDENTIFIER \":\" Type)* \",\"?",
+    "chapter": "statements.md"
+  },
+  "Apply": {
+    "definition": "\"apply\" \"!\" \"(\" IDENTIFIER \"(\" Arguments? \")\" \")\" \";\"",
+    "chapter": "statements.md"
+  },
+  "EachDomain": {
+    "definition": "\";\" Condition | \"in\" Expr \"..\" Expr | \"in\" Expr \"..=\" Expr",
+    "chapter": "quantifiers.md"
+  },
+  "ConditionList": {
+    "definition": "Condition (\";\" Condition)* \";\"?",
+    "chapter": "expressions.md"
+  },
+  "Instantiation": {
+    "definition": "\"instantiate\" \"!\" \"(\" QuantifierPredicate \";\" Expr \";\"? \")\" \";\"",
+    "chapter": "statements.md"
+  },
+  "LogicFunction": {
+    "definition": "\"#\" \"[\" \"logic\" \"]\"",
+    "chapter": "expressions.md"
+  },
   "Trusted": {
     "definition": "\"#\" \"[\" \"trusted\" \"]\"",
     "chapter": "function-contracts.md"
@@ -86,9 +114,5 @@
   "SpecParameters": {
     "definition": "IDENTIFIER \":\" Type (\",\" IDENTIFIER \":\" Type)* \",\"?",
     "chapter": "function-contracts.md"
-  },
-  "ConditionList": {
-    "definition": "Condition (\";\" Condition)* \";\"?",
-    "chapter": "expressions.md"
   }
 }

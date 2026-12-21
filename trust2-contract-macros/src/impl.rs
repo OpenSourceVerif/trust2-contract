@@ -1,13 +1,13 @@
-use proc_macro2::{Ident, Span, TokenStream};
+use proc_macro2::{Span, TokenStream};
 use quote::quote;
 use syn::{
-    Error, Expr, ItemEnum, ItemFn, ItemStruct, ItemUnion, ReturnType, parse::Parser, parse_quote,
-    parse2 as parse,
+    Error, Expr, ItemEnum, ItemFn, ItemStruct, ItemUnion, ReturnType, parse_quote, parse2 as parse,
 };
 
-use std::sync::LazyLock;
+use crate::crate_name_ident;
 
-mod parse;
+pub(super) mod lemma;
+pub(crate) mod parse;
 
 macro_rules! parse_macro_input {
     ($tokenstream:ident as $ty:ty) => {
@@ -21,18 +21,19 @@ macro_rules! parse_macro_input {
 pub fn precondition(expr: TokenStream, item: TokenStream) -> TokenStream {
     let crate_name_ident = crate_name_ident();
     let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
-    let expr = match parse::Conditions::parse_terminated.parse2(expr) {
-        Ok(conditions) => {
-            let mut conditions = conditions.into_iter();
-            let Some(first) = conditions.next() else {
-                return Error::new(Span::call_site(), "expected at least one precondition")
-                    .into_compile_error();
-            };
-            parse::conjoin(first, conditions)
-        }
+    let expr = match parse::precondition(expr) {
+        Ok(expr) => expr,
         Err(err) => return err.into_compile_error(),
     };
     let mut item = parse_macro_input!(item as ItemFn);
+    if let Some(attr) = item
+        .attrs
+        .iter()
+        .find(|attr| crate::ghost::is_annotation(attr.path(), "ghost"))
+    {
+        return Error::new_spanned(attr, "put #[ghost] before contract attributes")
+            .into_compile_error();
+    }
 
     let stmt = parse_quote! {
         {
@@ -50,34 +51,19 @@ pub fn postcondition(expr: TokenStream, item: TokenStream) -> TokenStream {
     let crate_name_ident = crate_name_ident();
     let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
     let expr = parse::replace_keywords(expr, POSTCONDITION_KEYWORDS, &crate_name_ident);
-    let conditions = match parse::Conditions::parse_terminated.parse2(expr) {
-        Ok(conditions) => conditions,
+    let expr = match parse::postcondition(expr) {
+        Ok(expr) => expr,
         Err(err) => return err.into_compile_error(),
     };
-    let is_list = conditions.trailing_punct() || conditions.len() > 1;
-    let mut conditions = conditions.into_iter();
-    let Some(expr) = conditions.next() else {
-        return Error::new(Span::call_site(), "expected at least one postcondition")
-            .into_compile_error();
-    };
-    let expr = if is_list {
-        let Expr::Closure(mut closure) = expr else {
-            return Error::new_spanned(
-                expr,
-                "a postcondition list must start with a return-value closure",
-            )
-            .into_compile_error();
-        };
-        if conditions.len() != 0 {
-            let body = parse::conjoin(*closure.body, conditions);
-            // An explicit closure return type requires a block body in Rust.
-            closure.body = Box::new(parse_quote! { { #body } });
-        }
-        Expr::Closure(closure)
-    } else {
-        expr
-    };
     let mut item = parse_macro_input!(item as ItemFn);
+    if let Some(attr) = item
+        .attrs
+        .iter()
+        .find(|attr| crate::ghost::is_annotation(attr.path(), "ghost"))
+    {
+        return Error::new_spanned(attr, "put #[ghost] before contract attributes")
+            .into_compile_error();
+    }
 
     let ty: TokenStream = match item.sig.output {
         ReturnType::Default => quote! {
@@ -96,6 +82,48 @@ pub fn postcondition(expr: TokenStream, item: TokenStream) -> TokenStream {
     item.block.stmts.insert(0, stmt);
     quote! {
         #item
+    }
+}
+
+pub fn invariant(expr: TokenStream, item: TokenStream) -> TokenStream {
+    let crate_name_ident = crate_name_ident();
+    let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
+    let expr = parse_macro_input!(expr as Expr);
+    let (type_ident, type_generics) = {
+        let type_name = (|item: &TokenStream| {
+            // if let Ok(item_type) = parse::<ItemType>(item.clone()) {
+            //     return Ok((item_type.ident, item_type.generics));
+            // }
+            if let Ok(item_struct) = parse::<ItemStruct>(item.clone()) {
+                return Ok((item_struct.ident, item_struct.generics));
+            }
+            if let Ok(item_enum) = parse::<ItemEnum>(item.clone()) {
+                return Ok((item_enum.ident, item_enum.generics));
+            }
+            if let Ok(item_union) = parse::<ItemUnion>(item.clone()) {
+                return Ok((item_union.ident, item_union.generics));
+            }
+            Err(Error::new(
+                Span::mixed_site(),
+                "expect a type declaration (struct, enum, or union)",
+            )
+            .into_compile_error())
+        })(&item);
+        match type_name {
+            Ok(type_name) => type_name,
+            Err(err) => return err,
+        }
+    };
+
+    let (impl_generics, type_generics, where_clause) = type_generics.split_for_impl();
+    quote! {
+        #item
+
+        impl #impl_generics ::#crate_name_ident::internal::TypeInvariant for #type_ident #type_generics #where_clause {
+            fn invariant(&self) -> ::std::primitive::bool {
+                #expr
+            }
+        }
     }
 }
 
@@ -147,48 +175,6 @@ pub fn trusted(attr: TokenStream, item: TokenStream) -> TokenStream {
     quote! { #item }
 }
 
-pub fn invariant(expr: TokenStream, item: TokenStream) -> TokenStream {
-    let crate_name_ident = crate_name_ident();
-    let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
-    let expr = parse_macro_input!(expr as Expr);
-    let (type_ident, type_generics) = {
-        let type_name = (|item: &TokenStream| {
-            // if let Ok(item_type) = parse::<ItemType>(item.clone()) {
-            //     return Ok((item_type.ident, item_type.generics));
-            // }
-            if let Ok(item_struct) = parse::<ItemStruct>(item.clone()) {
-                return Ok((item_struct.ident, item_struct.generics));
-            }
-            if let Ok(item_enum) = parse::<ItemEnum>(item.clone()) {
-                return Ok((item_enum.ident, item_enum.generics));
-            }
-            if let Ok(item_union) = parse::<ItemUnion>(item.clone()) {
-                return Ok((item_union.ident, item_union.generics));
-            }
-            Err(Error::new(
-                Span::mixed_site(),
-                "expect a type declaration (struct, enum, or union)",
-            )
-            .into_compile_error())
-        })(&item);
-        match type_name {
-            Ok(type_name) => type_name,
-            Err(err) => return err,
-        }
-    };
-
-    let (impl_generics, type_generics, where_clause) = type_generics.split_for_impl();
-    quote! {
-        #item
-
-        impl #impl_generics ::#crate_name_ident::internal::TypeInvariant for #type_ident #type_generics #where_clause {
-            fn invariant(&self) -> ::std::primitive::bool {
-                #expr
-            }
-        }
-    }
-}
-
 pub fn contract_assert(expr: TokenStream) -> TokenStream {
     let crate_name_ident = crate_name_ident();
     let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
@@ -215,6 +201,21 @@ pub fn contract_assume(expr: TokenStream) -> TokenStream {
     }
 }
 
+pub fn instantiate(input: TokenStream) -> TokenStream {
+    let parse::Instantiation {
+        name,
+        ty,
+        predicate,
+        witness,
+    } = parse_macro_input!(input as parse::Instantiation);
+    contract_assert(quote! {
+        {
+            let #name: #ty = #witness;
+            #predicate
+        }
+    })
+}
+
 pub fn forall(expr: TokenStream) -> TokenStream {
     let crate_name_ident = crate_name_ident();
     let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
@@ -235,23 +236,36 @@ pub fn exists(expr: TokenStream) -> TokenStream {
     }
 }
 
-pub(super) fn crate_name_ident() -> Ident {
-    Ident::new(&CRATE_NAME, Span::mixed_site())
+pub fn each(expr: TokenStream) -> TokenStream {
+    let parse::Each {
+        var,
+        ty,
+        domain,
+        body,
+    } = parse_macro_input!(expr as parse::Each);
+    match domain {
+        parse::EachDomain::Guard(guard) => forall(quote! { |#var: #ty| !(#guard) || (#body) }),
+        parse::EachDomain::Range { start, end, limits } => {
+            let lower = proc_macro2::Ident::new("__trust2_each_lower", Span::mixed_site());
+            let upper = proc_macro2::Ident::new("__trust2_each_upper", Span::mixed_site());
+            let comparison = match limits {
+                syn::RangeLimits::HalfOpen(_) => quote!(<),
+                syn::RangeLimits::Closed(_) => quote!(<=),
+            };
+            let start =
+                parse::replace_keywords(quote!(#start), COMMON_KEYWORDS, &crate_name_ident());
+            let end = parse::replace_keywords(quote!(#end), COMMON_KEYWORDS, &crate_name_ident());
+            let predicate = forall(quote! {
+                |#var: #ty| !(#lower <= #var && #var #comparison #upper) || (#body)
+            });
+            quote! {{
+                let #lower: #ty = #start;
+                let #upper: #ty = #end;
+                #predicate
+            }}
+        }
+    }
 }
-
-#[cfg(not(test))]
-static CRATE_NAME: LazyLock<String> = {
-    use proc_macro_crate::FoundCrate;
-
-    LazyLock::new(|| match proc_macro_crate::crate_name("trust2-contract") {
-        Ok(FoundCrate::Name(name)) => name,
-        Ok(_) => "trust2_contract".into(),
-        Err(_) => unreachable!(),
-    })
-};
-
-#[cfg(test)]
-static CRATE_NAME: LazyLock<String> = LazyLock::new(|| "trust2_contract".into());
 
 const COMMON_KEYWORDS: &[&str] = &["implies"];
 
@@ -354,6 +368,19 @@ mod tests {
     }
 
     #[test]
+    fn each_range_evaluates_bounds_before_binding_the_variable() {
+        let result = each(quote! { i: u32 in i..=n; i < n });
+        let expected: Expr = parse_quote! {{
+            let __trust2_each_lower: u32 = i;
+            let __trust2_each_upper: u32 = n;
+            ::trust2_contract::internal::forall(
+                |i: u32| !(__trust2_each_lower <= i && i <= __trust2_each_upper) || (i < n)
+            )
+        }};
+        assert_eq!(parse::<Expr>(result).unwrap(), expected);
+    }
+
+    #[test]
     fn trusted_rejects_arguments_and_unsupported_function_forms() {
         for result in [
             trusted(quote! { true }, quote! { fn f() {} }),
@@ -392,6 +419,33 @@ mod tests {
             parse::<File>(expect).unwrap(),
             parse::<File>(result).unwrap(),
         );
+    }
+
+    #[test]
+    fn instantiate_checks_the_instance_at_the_assertion_anchor() {
+        let result = instantiate(quote! { |i: u32| i >= lower; i + 1; });
+        let expected: Expr = parse_quote! {
+            {
+                ::trust2_contract::internal::anchor(0);
+                ::trust2_contract::internal::contract_assert(|| {
+                    let i: u32 = i + 1;
+                    i >= lower
+                });
+            }
+        };
+        assert_eq!(parse::<Expr>(result).unwrap(), expected);
+    }
+
+    #[test]
+    fn instantiate_requires_one_typed_binder_and_a_witness() {
+        for input in [
+            quote! { |i| i >= 0; x },
+            quote! { |i: u32, j: u32| i == j; x },
+            quote! { |i: u32| i >= 0; },
+            quote! { |i: u32| i >= 0; x; y },
+        ] {
+            assert!(instantiate(input).to_string().contains("compile_error"),);
+        }
     }
 
     #[test]

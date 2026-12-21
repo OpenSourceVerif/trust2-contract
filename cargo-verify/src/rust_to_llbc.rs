@@ -101,6 +101,11 @@ pub fn translate_crates_with_trace(
             "--reconstruct-asserts".into(),
             "--hide-allocator".into(),
             "--hide-marker-traits".into(),
+            // Preserve the logic marker as an ordinary tool attribute in LLBC.
+            "--rustc-arg=-Zcrate-attr=feature(register_tool)".into(),
+            "--rustc-arg=-Zcrate-attr=register_tool(trust2)".into(),
+            "--rustc-arg=--cfg=trust2_verify".into(),
+            "--rustc-arg=--check-cfg=cfg(trust2_verify)".into(),
             "--dest".into(),
             charon_out_dir.into(),
         ]
