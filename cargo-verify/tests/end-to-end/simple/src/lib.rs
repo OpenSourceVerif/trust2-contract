@@ -17,3 +17,9 @@ pub fn strict_sub(a: u32, b: u32) -> u32 {
 pub fn square(x: u8) -> u8 {
     x * x
 }
+
+#[postcondition(|r| x > 0 ==> r >= x)]
+pub fn implication(x: i32) -> i32 {
+    contract_assert!(x > 0 || x < 0 ==> x != 0);
+    x
+}
