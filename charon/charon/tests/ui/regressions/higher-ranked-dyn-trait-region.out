@@ -1,19 +1,62 @@
-error: Unexpected error: could not find region '1_0
- --> tests/ui/regressions/higher-ranked-dyn-trait-region.rs:1:1
-  |
-1 | //@ known-failure
-  | ^
+# Final LLBC before serialization:
 
-error: Unexpected error: could not find region '1_0
- --> tests/ui/regressions/higher-ranked-dyn-trait-region.rs:1:1
-  |
-1 | //@ known-failure
-  | ^
+opaque type core::marker::MetaSized::{vtable}
 
-error: Unexpected error: could not find region '1_0
- --> tests/ui/regressions/higher-ranked-dyn-trait-region.rs:1:1
-  |
-1 | //@ known-failure
-  | ^
+// Full name: core::marker::MetaSized
+#[lang_item("meta_sized")]
+pub trait MetaSized<Self>
 
-ERROR Charon failed to translate this code (3 errors)
+// Full name: core::marker::Sized
+#[lang_item("sized")]
+pub trait Sized<Self>
+{
+    proof ImpliedClause0: (Self: MetaSized)
+    non-dyn-compatible
+}
+
+struct test_crate::Trait::{vtable}<'a> {
+  size: usize,
+  align: usize,
+  drop: unsafe fn<'_0_1>(&'_0_1 mut (dyn Trait<'a>)),
+  super_trait_0: &'static core::marker::MetaSized::{vtable},
+}
+
+// Full name: test_crate::Trait
+pub trait Trait<'a, Self>
+{
+    proof ImpliedClause0: (Self: MetaSized)
+    vtable: test_crate::Trait::{vtable}<'a>
+}
+
+// Full name: test_crate::use_type
+pub fn use_type<T>()
+where
+    TraitClause0: (T: Sized),
+    TypeOutlives0: T: 'static,
+{
+    let _0: (); // return
+
+    storage_live(_0)
+    _0 = ()
+    _0 = ()
+    return
+}
+
+// Full name: test_crate::main
+fn main()
+{
+    let _0: (); // return
+    let _1: (); // anonymous local
+
+    storage_live(_0)
+    _0 = ()
+    storage_live(_1)
+    _1 = use_type<fn<'a>(&'a (dyn Trait<'a> + 'a))>[{built_in impl Sized for fn<'a>(&'a (dyn Trait<'a> + 'a))}]()
+    ↳⚡ unwind_continue
+    storage_dead(_1)
+    _0 = ()
+    return
+}
+
+
+

@@ -32,6 +32,7 @@ pub fn merge(options: CliOpts, krates: Vec<CrateData>) -> CrateData {
         errors: RefCell::new(error_ctx),
         pending_specs: Default::default(),
         in_spec_body: false,
+        snapshots: Default::default(),
     };
     cleanup_post_merge(&mut ctx);
     merged.translated = ctx.translated;

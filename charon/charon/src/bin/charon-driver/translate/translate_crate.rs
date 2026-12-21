@@ -667,6 +667,7 @@ impl<'tcx, 'ctx> ItemTransCtx<'tcx, 'ctx> {
                     );
                 }
                 hax::FullDefKind::Closure { args, .. } => {
+                    let capture_start = generics.regions.len();
                     let upvar_regions = if self.item_src.def_id() == &args.item.def_id {
                         assert!(self.outermost_binder().closure_upvar_tys.is_some());
                         self.outermost_binder().closure_upvar_regions.len()
@@ -705,13 +706,22 @@ impl<'tcx, 'ctx> ItemTransCtx<'tcx, 'ctx> {
                     // common.
                     if self.item_src.def_id() == &args.item.def_id {
                         let depth = self.binding_levels.depth();
-                        for (a, b) in generics.regions.iter_mut().zip(
-                            self.outermost_binder()
-                                .params
-                                .identity_args_at_depth(depth)
-                                .regions,
-                        ) {
-                            *a = b;
+                        // Captured values in the checked body have rustc inference
+                        // regions of their own. Preserve the fresh body slots so
+                        // borrowck can associate them with those compiler regions.
+                        let preserve_body_captures = matches!(kind, TransItemSourceKind::Type)
+                            && self.lifetime_freshener.is_some()
+                            && self.t_ctx.translated.options.export_borrowck;
+                        let captures = capture_start..capture_start + upvar_regions;
+                        for (index, (region, parameter)) in generics
+                            .regions
+                            .iter_mut()
+                            .zip(self.outermost_binder().params.identity_args_at_depth(depth).regions)
+                            .enumerate()
+                        {
+                            if !preserve_body_captures || !captures.contains(&index) {
+                                *region = parameter;
+                            }
                         }
                     }
                 }
@@ -991,6 +1001,7 @@ pub fn translate<'tcx>(
         spec_mir_bodies: prepared_specs.spec_mir_bodies,
         host_spec_sites: prepared_specs.host_sites,
         pending_specs: Default::default(),
+        trace_fun_defs: Vec::new(),
         sysroot,
         hax_state,
         options: translate_options,
@@ -1087,6 +1098,9 @@ pub fn translate<'tcx>(
     // them. This removes them from the traits and impls.
     ctx.remove_unused_methods();
 
+    let trace_enabled = std::env::var_os(charon_lib::trace::CHARON_TRACE_DIR).is_some();
+    let mut fun_defs = ctx.trace_fun_defs;
+    fun_defs.sort_by_key(|entry| (entry.def_index, entry.fun_id));
     // Return the context, dropping the hax state and rustc `tcx`.
     Ok(TransformCtx {
         options: ctx.options,
@@ -1094,5 +1108,11 @@ pub fn translate<'tcx>(
         errors: ctx.errors,
         pending_specs: ctx.pending_specs,
         in_spec_body: false,
+        snapshots: charon_lib::transform::ctx::TransformSnapshots {
+            enabled: trace_enabled,
+            fun_defs,
+            initial_ullbc: None,
+            final_ullbc: None,
+        },
     })
 }

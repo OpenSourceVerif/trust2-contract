@@ -165,6 +165,23 @@ fn test_crate::ptr_casts::foo()
     return
 }
 
+// Full name: test_crate::ptr_casts::{promoted_const}
+fn {promoted_const}() -> &'_ [u32; 64usize]
+{
+    let _0: &'0 [u32; 64usize]; // return
+    let _1: [u32; 64usize]; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = @ArrayRepeat<u32, 64usize>(const 0u32)
+    ↳⚡ undefined_behavior
+    _0 = &_1
+    return
+}
+
+// Full name: test_crate::ptr_casts::{promoted_const}
+const {promoted_const}: &'_ [u32; 64usize] = {promoted_const}()
+
 // Full name: test_crate::ptr_casts
 fn ptr_casts()
 {
@@ -186,26 +203,13 @@ fn ptr_casts()
     let _15: *const u8; // anonymous local
     let _16: fn(); // anonymous local
     let _17: &'4 [u32; 64usize]; // anonymous local
-    let _18: &'5 [u32; 64usize]; // anonymous local
-    let _19: &'6 [u32; 64usize]; // anonymous local
-    let _20: [u32; 64usize]; // anonymous local
 
-    storage_live(_18)
-    storage_live(_19)
-    storage_live(_20)
-    _20 = @ArrayRepeat<u32, 64usize>(const 0u32)
-    ↳⚡ storage_dead(_20)
-        storage_dead(_19)
-        storage_dead(_18)
-        undefined_behavior
-    _19 = &_20
-    _18 = move _19
     storage_live(_0)
     storage_live(_17)
     _0 = ()
     storage_live(array_ptr)
     storage_live(_2)
-    _17 = move _18
+    _17 = copy {promoted_const}
     _2 = &(*_17)
     array_ptr = &raw const (*_2)
     storage_dead(_2)
@@ -254,9 +258,6 @@ fn ptr_casts()
     storage_dead(x_5)
     storage_dead(array_ptr)
     storage_dead(_17)
-    storage_dead(_20)
-    storage_dead(_19)
-    storage_dead(_18)
     return
 }
 

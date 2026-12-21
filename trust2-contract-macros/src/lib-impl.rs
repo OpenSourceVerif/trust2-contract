@@ -27,6 +27,12 @@ pub fn contract_assume(expr: TokenStream) -> TokenStream {
     r#impl::contract_assume(expr.into()).into()
 }
 
+/// Checks an instance of a quantified predicate at the current program point.
+#[proc_macro]
+pub fn instantiate(input: TokenStream) -> TokenStream {
+    r#impl::instantiate(input.into()).into()
+}
+
 #[proc_macro]
 pub fn forall(expr: TokenStream) -> TokenStream {
     r#impl::forall(expr.into()).into()
@@ -35,4 +41,25 @@ pub fn forall(expr: TokenStream) -> TokenStream {
 #[proc_macro]
 pub fn exists(expr: TokenStream) -> TokenStream {
     r#impl::exists(expr.into()).into()
+}
+
+#[proc_macro]
+pub fn each(expr: TokenStream) -> TokenStream {
+    r#impl::each(expr.into()).into()
+}
+
+/// Declare a checked proof obligation with a premise and a conclusion.
+#[proc_macro]
+pub fn lemma(input: TokenStream) -> TokenStream {
+    r#impl::lemma::declare(input.into())
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+/// Apply a lemma at this program point, proving its premise.
+#[proc_macro]
+pub fn apply(input: TokenStream) -> TokenStream {
+    r#impl::lemma::apply(input.into())
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
 }

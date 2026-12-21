@@ -21,6 +21,7 @@ impl UllbcPass for Transform {
         b.body
             .dyn_visit_in_body_mut(|id: &mut BlockId| *id = id_map[*id]);
         if let Some(info) = facts.as_mut() {
+            crate::transform::borrowck::remap_edge_checkpoints(info, |id| id_map.get(id).copied());
             crate::transform::borrowck::remap(info, |mut p| {
                 p.block = id_map.get(p.block).copied()?;
                 Some(p)

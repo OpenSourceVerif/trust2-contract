@@ -1,5 +1,24 @@
 # Final LLBC before serialization:
 
+// Full name: test_crate::two::{promoted_const}
+fn {promoted_const}() -> &'_ u32
+{
+    let _0: &'0 u32; // return
+    let _1: u32; // anonymous local
+    let _2: u32; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    storage_live(_2)
+    _2 = const 1u32 wrap.+ const 1u32
+    _1 = move _2
+    _0 = &_1
+    return
+}
+
+// Full name: test_crate::two::{promoted_const}
+const {promoted_const}: &'_ u32 = {promoted_const}()
+
 // Full name: test_crate::two
 fn two() -> &'static u32
 {
@@ -7,34 +26,18 @@ fn two() -> &'static u32
     let _1: &'2 u32; // anonymous local
     let _2: u32; // anonymous local
     let _3: &'3 u32; // anonymous local
-    let _4: &'4 u32; // anonymous local
-    let _5: &'5 u32; // anonymous local
-    let _6: u32; // anonymous local
-    let _7: u32; // anonymous local
 
     storage_live(_0)
     storage_live(_2)
     storage_live(_3)
     storage_live(_1)
     _2 = const 1u32 panic.+ const 1u32
-    storage_live(_4)
-    storage_live(_5)
-    storage_live(_6)
-    storage_live(_7)
-    _7 = const 1u32 wrap.+ const 1u32
-    _6 = move _7
-    _5 = &_6
-    _4 = move _5
-    _3 = move _4
+    _3 = copy {promoted_const}
     _1 = &(*_3)
     _0 = &(*_1)
     storage_dead(_1)
     storage_dead(_3)
     storage_dead(_2)
-    storage_dead(_7)
-    storage_dead(_6)
-    storage_dead(_5)
-    storage_dead(_4)
     return
 }
 

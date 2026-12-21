@@ -4,12 +4,26 @@ use crate::formatter::{FmtCtx, IntoFormatter};
 use crate::llbc_ast;
 use crate::options::TranslateOptions;
 use crate::pretty::FmtWithCtx;
+use crate::trace::FunDefEntry;
 use crate::transform::CowBox;
 use crate::transform::collect_specs::PendingFunSpecs;
 use crate::ullbc_ast;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::{fmt, mem};
+
+/// Captured intermediate ULLBC snapshots for pipeline visualization.
+#[derive(Default)]
+pub struct TransformSnapshots {
+    /// Whether intermediate ULLBC snapshots should be recorded during `run_transformation_passes`.
+    pub enabled: bool,
+    /// Mapping from `rustc` local `DefIndex` to translated [`FunDeclId`].
+    pub fun_defs: Vec<FunDefEntry>,
+    /// Initial ULLBC right after MIR translation and short-name computation.
+    pub initial_ullbc: Option<TranslatedCrate>,
+    /// Final ULLBC right before `ullbc_to_llbc` control-flow reconstruction.
+    pub final_ullbc: Option<TranslatedCrate>,
+}
 
 /// Simpler context used for rustc-independent code transformation. This only depends on rustc for
 /// its error reporting machinery.
@@ -26,6 +40,8 @@ pub struct TransformCtx {
     /// True while traversing a specification body rather than the host `FunDecl::body`, so
     /// host `BodyBorrowckInfo` sidecars are never applied to specification bodies.
     pub in_spec_body: bool,
+    /// Optional pipeline visualization snapshots recorded when `CHARON_TRACE_DIR` is active.
+    pub snapshots: TransformSnapshots,
 }
 
 /// A pass that modifies ullbc bodies and can be fused with previous passes so that we run all of
@@ -418,7 +434,7 @@ pub trait BodyTransformCtx: Sized {
                     compute_place_metadata_inner(ctx, subplace, metadata_ty)
                 }
                 // Indexing for array & slice will only result in sized types, hence no metadata
-                ProjectionElem::Index { .. } => None,
+                ProjectionElem::Index { .. } | ProjectionElem::ConstantIndex { .. } => None,
                 // Ptr metadata is always sized.
                 ProjectionElem::PtrMetadata => None,
                 // Subslice must have metadata length, compute the metadata here as `to` - `from`
@@ -593,8 +609,23 @@ impl FunDecl {
         ctx: &mut TransformCtx,
         mut f: impl FnMut(&mut UllbcStatementTransformCtx, &mut ullbc_ast::Statement),
     ) {
+        self.transform_ullbc_statements_in_blocks(ctx, |ctx, _, statement| f(ctx, statement));
+    }
+
+    pub(crate) fn transform_ullbc_statements_in_blocks(
+        &mut self,
+        ctx: &mut TransformCtx,
+        mut f: impl FnMut(
+            &mut UllbcStatementTransformCtx,
+            ullbc_ast::BlockId,
+            &mut ullbc_ast::Statement,
+        ),
+    ) {
         let mut spec_closures = mem::take(&mut ctx.translated.spec_closures);
+        let prev_in_spec = ctx.in_spec_body;
+        let mut is_host_body = true;
         let mut transform = |body: &mut Body, _: &mut IndexMap<SpecClosureId, SpecClosure>| {
+            ctx.in_spec_body = prev_in_spec || !mem::replace(&mut is_host_body, false);
             if let Some(body) = body.as_unstructured_mut() {
                 let mut ctx = UllbcStatementTransformCtx {
                     ctx,
@@ -603,20 +634,21 @@ impl FunDecl {
                     span: self.item_meta.span,
                     statements: Vec::new(),
                 };
-                body.body.iter_mut().for_each(|block| {
+                for (block_id, block) in body.body.iter_mut_enumerated() {
                     ctx.statements = Vec::with_capacity(block.statements.len());
                     for mut st in mem::take(&mut block.statements) {
                         ctx.span = st.span;
-                        f(&mut ctx, &mut st);
+                        f(&mut ctx, block_id, &mut st);
                         ctx.statements.push(st);
                     }
                     block.statements = mem::take(&mut ctx.statements);
-                });
+                }
             }
         };
         // Borrow splitting to pass borrowck.
         self.body.for_each_body(&mut spec_closures, &mut transform);
         self.specs.for_each_body(&mut spec_closures, transform);
+        ctx.in_spec_body = prev_in_spec;
         ctx.translated.spec_closures = spec_closures;
     }
 

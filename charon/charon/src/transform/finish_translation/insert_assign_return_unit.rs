@@ -14,7 +14,7 @@ impl UllbcPass for Transform {
         {
             let mut facts = crate::transform::borrowck::take(ctx, body);
             if let Some(info) = facts.as_mut() {
-                crate::transform::borrowck::insert(info, BlockId::ZERO, 0, 1);
+                crate::transform::borrowck::prepend_entry_prologue(info, 1);
             }
             let block = &mut body.body[0];
             let return_place = body.locals.return_place();

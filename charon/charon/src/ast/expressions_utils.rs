@@ -216,7 +216,7 @@ impl ProjectionElem {
                 }
             }
             PtrMetadata => ty.get_ptr_metadata(krate).into_type(),
-            Index { .. } | Subslice { .. } => ty.as_array_or_slice()?.clone(),
+            Index { .. } | ConstantIndex { .. } | Subslice { .. } => ty.as_array_or_slice()?.clone(),
         })
     }
 }

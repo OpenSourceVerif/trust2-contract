@@ -1,3 +1,4 @@
 pub use crate::{
-    contract_assert, contract_assume, exists, forall, invariant, logic, postcondition, precondition,
+    apply, contract_assert, contract_assume, each, exists, forall, ghost, instantiate, invariant,
+    lemma, logic, postcondition, precondition,
 };

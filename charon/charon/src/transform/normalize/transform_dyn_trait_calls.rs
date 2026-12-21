@@ -153,10 +153,22 @@ fn transform_dyn_trait_call(
 pub struct Transform;
 impl UllbcPass for Transform {
     fn transform_function(&self, ctx: &mut TransformCtx, decl: &mut FunDecl) {
+        // In polymorphic mode this rewrites just the callee designator. The
+        // original arguments, destination, terminator and both successors
+        // still carry the same borrow facts. Mono mode can insert a cast.
+        let facts = if ctx.options.monomorphize_with_hax {
+            None
+        } else {
+            decl.body.as_unstructured()
+                .and_then(|body| crate::transform::borrowck::take(ctx, body))
+        };
         decl.transform_ullbc_terminators(ctx, |ctx, term| {
             if let TerminatorKind::Call { call, .. } = &mut term.kind {
                 let _ = transform_dyn_trait_call(ctx, call);
             }
         });
+        if let Some(body) = decl.body.as_unstructured() {
+            crate::transform::borrowck::put(ctx, body, facts);
+        }
     }
 }

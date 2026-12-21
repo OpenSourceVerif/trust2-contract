@@ -842,8 +842,11 @@ fn resolve_for_dyn<'tcx, S: UnderOwnerState<'tcx>, R>(
     let new_param_ty = fresh_param_ty(s);
     let new_ty = new_param_ty.to_ty(tcx);
 
-    // Set the new type as the `Self` parameter of our predicates.
-    let predicates = epreds.iter().map(|epred| epred.with_self_ty(tcx, new_ty));
+    // Charon inserts an existential binder outside the predicate binders.
+    // Shift only escaping variables before introducing the new `Self` type.
+    let predicates = epreds
+        .iter()
+        .map(|epred| ty::shift_vars(tcx, epred, 1).with_self_ty(tcx, new_ty));
     let predicates: ItemPredicates<'_, DefId> = ItemPredicates::new_unmapped(span, predicates);
 
     // Populate a predicate searcher that knows about the `dyn` clauses.
