@@ -525,9 +525,12 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
     }
 
     /// Translate a function's local variables by adding them in the environment.
-    fn translate_body_locals(&mut self, body: &mir::Body<'tcx>) -> Result<(), Error> {
-        // Translate the parameters
-        for (index, var) in body.local_decls.iter_enumerated() {
+    fn translate_body_locals(
+        &mut self,
+        body: &mir::Body<'tcx>,
+        local_count: usize,
+    ) -> Result<(), Error> {
+        for (index, var) in body.local_decls.iter_enumerated().take(local_count) {
             // Find the name of the variable
             let name: Option<String> = hax::name_of_local(index, &body.var_debug_info);
 
@@ -664,7 +667,36 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
         // Initialize the local variables
         trace!("Translating the body locals");
         self.locals.arg_count = mir_body.arg_count;
-        self.translate_body_locals(mir_body)?;
+        let trusted = mir_body.source.promoted.is_none()
+            && matches!(self.i_ctx.item_id, Some(ItemId::Fun(_)))
+            && matches!(mir_body.source.instance, ty::InstanceKind::Item(_))
+            && mir_body.source.def_id().as_local().is_some_and(|def_id| {
+                self.i_ctx
+                    .t_ctx
+                    .host_spec_sites
+                    .get(&def_id)
+                    .is_some_and(|sites| {
+                        sites
+                            .iter()
+                            .any(|site| matches!(site.kind, crate::spec_mir::HostSpecKind::Trusted))
+                    })
+            });
+        if trusted {
+            // Keep return/argument locals for contract captures and parameter names.
+            // Never register dependencies from implementation locals or blocks.
+            self.translate_body_locals(mir_body, mir_body.arg_count + 1)?;
+            self.translate_host_spec_sites(mir_body, true)?;
+            let bound_body_regions = self.i_ctx.lifetime_freshener.take().unwrap().slot_count();
+            self.i_ctx.lifetime_freshener = Some(Default::default());
+            return Ok(Body::Unstructured(ExprBody {
+                span,
+                locals: self.locals,
+                bound_body_regions,
+                body: std::iter::once(BlockData::new_unreachable()).collect(),
+                comments: Vec::new(),
+            }));
+        }
+        self.translate_body_locals(mir_body, mir_body.local_decls.len())?;
 
         // Translate the expression body
         trace!("Translating the expression body");
@@ -688,7 +720,7 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
 
         let bound_body_regions = self.i_ctx.lifetime_freshener.take().unwrap().slot_count();
         self.i_ctx.lifetime_freshener = Some(Default::default());
-        self.translate_host_spec_sites(mir_body)?;
+        self.translate_host_spec_sites(mir_body, false)?;
 
         // Create the body
         let comments = self.translate_body_comments(source_text, span);
@@ -704,18 +736,15 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
             .def_id()
             .as_local()
             .is_some_and(|local| self.i_ctx.t_ctx.spec_mir_bodies.contains_key(&local));
-        if self.i_ctx.t_ctx.translated.options.export_borrowck && !is_spec_body {
-            let function = match self.i_ctx.item_id {
-                Some(ItemId::Fun(id)) => id,
-                _ => unreachable!(),
-            };
-            let local = mir_body.source.def_id().expect_local();
-            let facts = self
-                .i_ctx
-                .t_ctx
-                .borrowck_bodies
-                .get(&local)
-                .expect("matching captured MIR");
+        if self.i_ctx.t_ctx.translated.options.export_borrowck
+            && !is_spec_body
+            && mir_body.source.promoted.is_none()
+            && !self.i_ctx.monomorphize()
+            && let Some(ItemId::Fun(function)) = self.i_ctx.item_id
+            && let Some(local) = mir_body.source.def_id().as_local()
+            && crate::borrowck::has_nll_body(self.i_ctx.t_ctx.tcx, local)
+            && let Some(facts) = self.i_ctx.t_ctx.borrowck_bodies.get(&local)
+        {
             let info = crate::borrowck::adapt(
                 self.i_ctx.t_ctx.tcx,
                 facts,
@@ -731,7 +760,7 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
                 .get_or_insert_with(|| BorrowckData {
                     schema_version: 1,
                     producer: "rustc-nll".into(),
-                    stage: "ullbc-final-borrowck-v2".into(),
+                    stage: "ullbc-after-mir-translation".into(),
                     bodies: Vec::new(),
                 })
                 .bodies
@@ -742,8 +771,14 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
 
     /// Registers specification closures extracted before `mir_borrowck` and translates their
     /// captured host places into ULLBC `Rvalue`s.
-    fn translate_host_spec_sites(&mut self, mir_body: &mir::Body<'tcx>) -> Result<(), Error> {
-        if !matches!(mir_body.source.instance, ty::InstanceKind::Item(_)) {
+    fn translate_host_spec_sites(
+        &mut self,
+        mir_body: &mir::Body<'tcx>,
+        trusted: bool,
+    ) -> Result<(), Error> {
+        if mir_body.source.promoted.is_some()
+            || !matches!(mir_body.source.instance, ty::InstanceKind::Item(_))
+        {
             return Ok(());
         }
         let Some(host_local_def_id) = mir_body.source.def_id().as_local() else {
@@ -752,6 +787,15 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
         let Some(ItemId::Fun(host_fun_id)) = self.i_ctx.item_id else {
             return Ok(());
         };
+        if std::env::var_os(charon_lib::trace::CHARON_TRACE_DIR).is_some() {
+            self.i_ctx
+                .t_ctx
+                .trace_fun_defs
+                .push(charon_lib::trace::FunDefEntry {
+                    def_index: host_local_def_id.local_def_index.as_u32(),
+                    fun_id: host_fun_id,
+                });
+        }
         let Some(sites) = self.i_ctx.t_ctx.host_spec_sites.remove(&host_local_def_id) else {
             return Ok(());
         };
@@ -762,6 +806,14 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
         for site in sites {
             if matches!(site.kind, crate::spec_mir::HostSpecKind::Trusted) {
                 pending.trusted = true;
+                continue;
+            }
+            if trusted
+                && matches!(
+                    site.kind,
+                    crate::spec_mir::HostSpecKind::InlineAssert { .. }
+                )
+            {
                 continue;
             }
             let span = self.translate_span(&site.span);

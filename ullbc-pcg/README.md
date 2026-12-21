@@ -1,71 +1,37 @@
 # ULLBC-PCG：CFG 分析与 rustc 借用信息
 
 独立读取 Charon `ullbc_ast::ExprBody` 及对应的 rustc NLL 借用信息并构建 PCG。当前算法按固定版本 MIR-PCG
-移植标量/直接引用子集；运行时不链接、不执行 MIR-PCG，也不读取其分析结果。
+移植字段权限、借用与再借用、引用流动和控制流汇合等规则，在 ULLBC 上独立求解。
 具体源码对应、适配理由和未移植部分见 [ALGORITHM.md](ALGORITHM.md)。
 
 ```text
-Rust → Charon --export-borrowck → ULLBC + 借用信息
+Rust → Charon → 控制流结构化前的 ULLBC + 对齐后的 rustc 借用信息
   → 输入校验与分析上下文 → ULLBC CFG 活跃性 → 初始化 PCG
   → 基本块工作队列 → 每个操作四阶段转移 → 块入口/出口状态
+  → pcg.json（结构化求解结果）
   → analysis.json + 每个动作/阶段的 DOT → React 网页
 ```
 
 ## 运行
 
-在外层 `trust2-contract-workspace/` 根目录使用两个入口（与 `repo/`、`pcg/` 同级）：
+本仓库的交互入口是 [pipeline-viz](../pipeline-viz/README.md)，可查看编译全过程与 PCG 的四阶段状态：
 
 ```sh
-./ullbc-pcg-view [--no-open] [--function NAME] [文件.rs]
-./mir-pcg-view   [--no-open] [--polonius] [文件.rs]
+pnpm --dir pipeline-viz/web install --frozen-lockfile
+pnpm --dir pipeline-viz/web run build
+cargo run -p pipeline-viz -- serve
 ```
 
-两者均不传文件时打开代码输入/上传页；传入 `.rs` 时分析该文件并打开此次结果链接。
-服务在后台运行，再次调用复用已有服务。修改代码后再运行，会生成新结果，旧链接仍可访问。
-输入页的默认代码和静态展示均保留最初的 `mutable_borrow` 案例。传入 Rust 文件会重新提取。
+如需独立查看求解器的 JSON/DOT 输出，可使用下面的分步命令。
+
+从源码启动时，`ullbc-pcg-driver` 在 `update_block_indices` 之后取得当前函数体及其
+`BodyBorrowckInfo`，调用一次 `analyze_function`，随后 Charon 继续正常的结构化和清理。
+`FunctionAnalysis` 拥有函数 ID、函数体指纹、阶段、块入口／出口和每条语句的四阶段记录，可独立持有。
+每次运行的 `pcg.json` 保存该结果；`analysis.json` 和 DOT 从同一结果生成。历史文件输入沿用文件中记录的阶段。
+
+在仓库根目录分步执行：
 
 ```sh
-./ullbc-pcg-view
-./ullbc-pcg-view ./repo/ullbc-pcg/tests/fixtures/mutable_borrow.rs
-./ullbc-pcg-view --function shared_borrow ./repo/ullbc-pcg/tests/fixtures/borrows.rs
-./ullbc-pcg-view --no-open --port 5181 ./repo/ullbc-pcg/tests/fixtures/mutable_borrow.rs
-./mir-pcg-view ./pcg/test-files/001_basic.rs
-```
-
-ULLBC 默认地址是 <http://127.0.0.1:5180/>，MIR 默认地址是 <http://localhost:4000/>。
-ULLBC 只有一个可提取的函数体时自动选择；多个时用 `--function` 或网页中的函数名指定。
-输入路径相对于调用者的当前目录，支持绝对路径和带空格的路径。两者都面向独立 Rust 文件，
-不自动处理 Cargo 项目的外部依赖；ULLBC 仍受当前算法子集限制。
-MIR 的 `--polonius` 不适用于独立的 ULLBC 分析。
-
-ULLBC 首次启动需要 Cargo/rustup、Node.js（带 npm）、Python 3（3.9+）、curl 和以下工具链。
-无需预装 pnpm：已有依赖与锁文件一致时直接构建，否则优先使用 pnpm，未安装时通过
-`npm exec` 临时调用固定版本 pnpm（11.25.0，需要 Node.js 22.13+），不会全局安装。
-首次下载依赖需要网络：
-
-```sh
-rustup toolchain install nightly-2026-06-01 --profile minimal --component rustc-dev
-```
-
-MIR 使用原 `pcg-view.sh` 的官方 PCG 服务流程、工具链和 npm 依赖；默认查找工作区中的
-`pcg/`，也可以通过 `PCG_ROOT=/绝对路径/pcg ./mir-pcg-view` 指定 checkout。
-
-ULLBC 日志/PID 位于 `repo/target/pcg-viewer/ullbc/server-5180.{log,pid}`（随端口变化），
-MIR 日志/PID 位于 `repo/target/pcg-viewer/mir/pcg-server.{log,pid}`。
-关闭终端不会停止服务；需要停止 ULLBC 时运行：
-
-```sh
-kill "$(cat repo/target/pcg-viewer/ullbc/server-5180.pid)"
-```
-
-修改分析器或前端源码后，先停止服务，再运行入口以重新构建。单纯修改输入 `.rs` 无需重启。
-ULLBC 每次分析独立输出到 `repo/ullbc-pcg/visualization/data/runs/<id>/`，网页按链接中的
-`datasrc` 读取本次 JSON/DOT，不覆盖其他结果。该目录属于忽略的生成文件。
-
-如需分步执行，先进入 `repo/`：
-
-```sh
-cd repo
 rustup toolchain install nightly-2026-06-01 --profile minimal --component rustc-dev
 bash ullbc-pcg/scripts/run-case.sh          # 重新提取并分析
 bash ullbc-pcg/scripts/run-case.sh --fixture # 已有 ULLBC 时跳过提取
@@ -75,7 +41,7 @@ pnpm run build
 pnpm run serve
 ```
 
-浏览 <http://127.0.0.1:5180>。以上手动分步命令使用 pnpm；一键入口会自动处理其缺失。服务只绑定本机。
+浏览 <http://127.0.0.1:5180>。以上命令需要 pnpm，提取脚本还需要 Python 3。服务只绑定本机。
 生成的 `data/`、`dist/`、`node_modules/` 不纳入版本控制。
 
 也可直接分析已有文件：
@@ -87,6 +53,20 @@ cargo +nightly-2026-06-01 run --locked -p ullbc-pcg -- \
 ```
 
 函数名允许完整路径或唯一短名称。分析失败不导出成功结果。
+
+## 从 Rust 源码查看字段借用
+
+在外层工作区运行：
+
+```sh
+./ullbc-pcg-view --function change repo/ullbc-pcg/tests/fixtures/projected_borrows.rs
+```
+
+`change(mut p: Pair) -> Pair` 用 `r = &mut p.x` 借出字段。点击该语句的 `pre_operands` 可以看到
+`Expand p (p.x, p.y)`。到 `post_main`，借用边从 `p.x` 指向 `r` 的生命周期投影，`p.y` 仍有 E。
+接着选 `(*r) = const 7i32` 看解引用边，最后选 `_0 = move p`。在这个程序点的 `pre_operands`
+中依次收起解引用、移除借用边、恢复 `p.x: E`、合回 `p`。`storage_dead(r)` 在移动之后。
+把函数名换成 `borrow_choice`，可查看两个分支在汇合处的图。虚线借用边上的 `bb1→bb3` 等标记给出该边成立的前驱路径。
 
 ## 案例与预期
 
@@ -116,9 +96,9 @@ ShallowExclusive，`∅` 表示无权限。初始化状态单独保存；不能�
 点击 ULLBC 语句选位置，右侧显示 Initial 和四个阶段。每阶段内每个实际动作均可点击，
 显示的是该动作执行后的快照；无动作的阶段仍保留边界。`q`/`a`、Previous/Next
 逐步遍历动作和阶段。点击源码可定位语句，重复点击在同位置的语句间切换。
-JSON schema 为 3；包含真实 CFG 边、块入口/出口状态、逐点 NLL loan 集合和四阶段查询记录。网页中的图全部从分析结果导出，没有案例专用图。
+可视化接口版本为 4，仍可读取版本 3 的旧快照。版本 4 包含真实 CFG 边、块入口/出口状态、逐点 NLL loan 集合和四阶段查询记录。网页中的图全部从分析结果导出，没有案例专用图。
 
-PCG 绘图保留 ULLBC 的 `_0`、`(*r)`、区域编号和程序点，左侧语句由最终 ULLBC 原样格式化。
+PCG 绘图保留 ULLBC 的 `_0`、`(*r)`、区域编号和程序点，左侧显示参与本次求解的 ULLBC 语句。
 仅图的连线采用 MIR-PCG 约定：解引用超边画为两条绿色箭头；在直接借用的解引用节点存在时，
 派生灰色别名虚线。JSON 中仍是一条 Deref 超边，不增加实际动作或 loan。
 橙色边显示 rustc loan 编号、种类和区域；悬浮提示显示 ULLBC 创建位置。蓝色节点仍使用 ULLBC
@@ -153,16 +133,19 @@ bash ullbc-pcg/scripts/regenerate-fixtures.sh
 
 ## 范围与验证
 
-框架按 CFG 保存并传播状态，活跃性使用反向工作队列直到不动点。
-本轮 PCG 语义支持 goto 基本块链、标量/unit、非逃逸直接共享/可变引用、引用移动与共享复制。
-提供 join 入口，但目前仅接受相同状态；不同状态的合流及循环抽象尚未实现，循环在分析前拒绝。
-调用、分支/循环、引用参数/返回、reborrow、聚合投影和原始指针明确报 Unsupported。
-通用 obtain/unblock 也尚未移植：例如同一语句内最后一次读取引用并写回其源变量，
-可能被保守拒绝。这是实现缺口，不能归因于 ULLBC 天生不支持。
-本版不证明与完整 MIR-PCG 等价，不计算具体返回值，不分析 LLBC。
+求解器覆盖标量、unit、由这些类型组成的结构体与元组、嵌套字段、标量引用的共享与可变借用、再借用、
+引用移动和共享复制。引用形参从调用方生命周期投影引入，返回引用保留到调用方的来源关系。
+分支在控制流汇合处对齐字段展开树，计算共同可用的能力，合并带路径条件的借用边。
+循环使用工作队列求不动点，支持迭代内建立并归还的借用。支持普通直接调用，以及单一引用输入与返回值共享签名生命周期的调用。调用的生命周期依赖记录为 `CallAbstraction`。需要跨迭代建立借用摘要、需要更一般生命周期关系的调用、
+含引用的聚合、索引和两阶段借用等输入会报告对应的分析限制。NLL 程序点或函数指纹不匹配也会报错。
+
+`pcg.json` 是后续规约转换可读取的结构化结果。它保存函数和函数体指纹、形参与返回位置、字段路径、
+loan 的创建位置和 rustc region、引用 local 与 rustc region 的对应，以及已求值的 outlives。
+调用和运行时断言沿正常返回路径传播，另存 ULLBC 的 unwind 目标。逐条语句保留四阶段的有序动作与快照，汇合块记录各前驱的调整动作，条件删边记录生效路径。
+规约转换可以在同一份 ULLBC 上用 `(block, statement_index, phase)` 定位动作。
 
 ```sh
-cargo +nightly-2026-06-01 test --locked -p ullbc-pcg
+cargo +nightly-2026-06-01 test --locked -p ullbc-pcg --features driver
 cargo +nightly-2026-06-01 clippy --locked -p ullbc-pcg --all-targets -- -D warnings
 cd ullbc-pcg/visualization
 pnpm run typecheck

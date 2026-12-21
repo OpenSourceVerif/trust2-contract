@@ -21,6 +21,7 @@ pub mod internal {
     pub fn contract_assume<T: FnOnce() -> bool>(_: T) {}
     pub fn forall<T, U: FnOnce(T) -> bool>(_: U) -> bool { true }
     pub fn exists<T, U: FnOnce(T) -> bool>(_: U) -> bool { true }
+    pub fn old<'a, T: ?Sized>(p: &'a &mut T) -> &'a T { p }
     pub fn implies(_: bool, _: bool) -> bool { true }
 }
 "#;
@@ -843,7 +844,7 @@ fn trusted_marker_preserves_precondition_and_postcondition() {
                 internal::entry();
                 internal::postcondition::<i32, _>(|r| r == x);
             }
-            x
+            core::cmp::max(x, 0)
         }
         "#,
     );
@@ -862,4 +863,63 @@ fn trusted_marker_preserves_precondition_and_postcondition() {
     assert_eq!(fun.specs.postconditions.len(), 1);
 
     assert!(fun.specs.trusted);
+    assert!(
+        !krate
+            .fun_decls
+            .iter()
+            .any(|f| { f.item_meta.name.equals_ref_name(&["core", "cmp", "max"]) })
+    );
+}
+
+#[test]
+fn old_accepts_a_mutable_parameter_in_a_postcondition() {
+    expect_ok(
+        r#"
+        pub fn increment(p: &mut u32) {
+            {
+                internal::entry();
+                internal::postcondition::<(), _>(|_| *p == *internal::old(&p) + 1);
+            }
+            *p += 1;
+        }
+
+        pub fn preserve(v: &mut [u32]) {
+            {
+                internal::entry();
+                internal::postcondition::<(), _>(|_| internal::forall(|i: usize|
+                    i >= v.len() || v[i] == internal::old(&v)[i]));
+            }
+        }
+        "#,
+    );
+}
+
+#[test]
+fn old_rejects_non_parameters_and_non_postconditions() {
+    let invalid_arg = "the argument of `old` must be a mutable reference parameter";
+    for code in [
+        r#"pub fn returned(p: &mut u32) -> &mut u32 {
+            { internal::entry(); internal::postcondition::<&mut u32, _>(|r| *internal::old(&r) == 0); }
+            p
+        }"#,
+        r#"pub fn quantified() {
+            { internal::entry(); internal::postcondition::<(), _>(|_| internal::forall(|q: &mut u32| *internal::old(&q) == 0)); }
+        }"#,
+        r#"pub struct Pair<'a> { pub first: &'a mut u32 }
+        pub fn field(p: &mut Pair) {
+            { internal::entry(); internal::postcondition::<(), _>(|_| *internal::old(&p.first) == 0); }
+        }"#,
+    ] {
+        expect_err_containing(code, invalid_arg);
+    }
+    for code in [
+        r#"pub fn pre(p: &mut u32) {
+            { internal::entry(); internal::precondition(|| *internal::old(&p) == 0); }
+        }"#,
+        r#"pub fn inline(p: &mut u32) {
+            { internal::anchor(0); internal::contract_assert(|| *internal::old(&p) == 0); }
+        }"#,
+    ] {
+        expect_err_containing(code, "`old` can only be used in postconditions");
+    }
 }
