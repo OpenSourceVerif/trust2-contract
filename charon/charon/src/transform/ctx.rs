@@ -4,12 +4,26 @@ use crate::formatter::{FmtCtx, IntoFormatter};
 use crate::llbc_ast;
 use crate::options::TranslateOptions;
 use crate::pretty::FmtWithCtx;
+use crate::trace::FunDefEntry;
 use crate::transform::CowBox;
 use crate::transform::collect_specs::PendingFunSpecs;
 use crate::ullbc_ast;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::{fmt, mem};
+
+/// Captured intermediate ULLBC snapshots for pipeline visualization.
+#[derive(Default)]
+pub struct TransformSnapshots {
+    /// Whether intermediate ULLBC snapshots should be recorded during `run_transformation_passes`.
+    pub enabled: bool,
+    /// Mapping from `rustc` local `DefIndex` to translated [`FunDeclId`].
+    pub fun_defs: Vec<FunDefEntry>,
+    /// Initial ULLBC right after MIR translation and short-name computation.
+    pub initial_ullbc: Option<TranslatedCrate>,
+    /// Final ULLBC right before `ullbc_to_llbc` control-flow reconstruction.
+    pub final_ullbc: Option<TranslatedCrate>,
+}
 
 /// Simpler context used for rustc-independent code transformation. This only depends on rustc for
 /// its error reporting machinery.
@@ -26,6 +40,8 @@ pub struct TransformCtx {
     /// True while traversing a specification body rather than the host `FunDecl::body`, so
     /// host `BodyBorrowckInfo` sidecars are never applied to specification bodies.
     pub in_spec_body: bool,
+    /// Optional pipeline visualization snapshots recorded when `CHARON_TRACE_DIR` is active.
+    pub snapshots: TransformSnapshots,
 }
 
 /// A pass that modifies ullbc bodies and can be fused with previous passes so that we run all of

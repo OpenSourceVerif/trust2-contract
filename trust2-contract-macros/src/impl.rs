@@ -1,7 +1,8 @@
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::quote;
 use syn::{
-    Error, Expr, ItemEnum, ItemFn, ItemStruct, ItemUnion, ReturnType, parse_quote, parse2 as parse,
+    Error, Expr, ItemEnum, ItemFn, ItemStruct, ItemUnion, ReturnType, parse::Parser, parse_quote,
+    parse2 as parse,
 };
 
 use std::sync::LazyLock;
@@ -20,7 +21,17 @@ macro_rules! parse_macro_input {
 pub fn precondition(expr: TokenStream, item: TokenStream) -> TokenStream {
     let crate_name_ident = crate_name_ident();
     let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
-    let expr = parse_macro_input!(expr as Expr);
+    let expr = match parse::Conditions::parse_terminated.parse2(expr) {
+        Ok(conditions) => {
+            let mut conditions = conditions.into_iter();
+            let Some(first) = conditions.next() else {
+                return Error::new(Span::call_site(), "expected at least one precondition")
+                    .into_compile_error();
+            };
+            parse::conjoin(first, conditions)
+        }
+        Err(err) => return err.into_compile_error(),
+    };
     let mut item = parse_macro_input!(item as ItemFn);
 
     let stmt = parse_quote! {
@@ -39,7 +50,33 @@ pub fn postcondition(expr: TokenStream, item: TokenStream) -> TokenStream {
     let crate_name_ident = crate_name_ident();
     let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
     let expr = parse::replace_keywords(expr, POSTCONDITION_KEYWORDS, &crate_name_ident);
-    let expr = parse_macro_input!(expr as Expr);
+    let conditions = match parse::Conditions::parse_terminated.parse2(expr) {
+        Ok(conditions) => conditions,
+        Err(err) => return err.into_compile_error(),
+    };
+    let is_list = conditions.trailing_punct() || conditions.len() > 1;
+    let mut conditions = conditions.into_iter();
+    let Some(expr) = conditions.next() else {
+        return Error::new(Span::call_site(), "expected at least one postcondition")
+            .into_compile_error();
+    };
+    let expr = if is_list {
+        let Expr::Closure(mut closure) = expr else {
+            return Error::new_spanned(
+                expr,
+                "a postcondition list must start with a return-value closure",
+            )
+            .into_compile_error();
+        };
+        if conditions.len() != 0 {
+            let body = parse::conjoin(*closure.body, conditions);
+            // An explicit closure return type requires a block body in Rust.
+            closure.body = Box::new(parse_quote! { { #body } });
+        }
+        Expr::Closure(closure)
+    } else {
+        expr
+    };
     let mut item = parse_macro_input!(item as ItemFn);
 
     let ty: TokenStream = match item.sig.output {
@@ -154,10 +191,31 @@ pub fn each(expr: TokenStream) -> TokenStream {
     let parse::Each {
         var,
         ty,
-        guard,
+        domain,
         body,
     } = parse_macro_input!(expr as parse::Each);
-    forall(quote! { |#var: #ty| !(#guard) || (#body) })
+    match domain {
+        parse::EachDomain::Guard(guard) => forall(quote! { |#var: #ty| !(#guard) || (#body) }),
+        parse::EachDomain::Range { start, end, limits } => {
+            let lower = proc_macro2::Ident::new("__trust2_each_lower", Span::mixed_site());
+            let upper = proc_macro2::Ident::new("__trust2_each_upper", Span::mixed_site());
+            let comparison = match limits {
+                syn::RangeLimits::HalfOpen(_) => quote!(<),
+                syn::RangeLimits::Closed(_) => quote!(<=),
+            };
+            let start =
+                parse::replace_keywords(quote!(#start), COMMON_KEYWORDS, &crate_name_ident());
+            let end = parse::replace_keywords(quote!(#end), COMMON_KEYWORDS, &crate_name_ident());
+            let predicate = forall(quote! {
+                |#var: #ty| !(#lower <= #var && #var #comparison #upper) || (#body)
+            });
+            quote! {{
+                let #lower: #ty = #start;
+                let #upper: #ty = #end;
+                #predicate
+            }}
+        }
+    }
 }
 
 fn crate_name_ident() -> Ident {
@@ -216,6 +274,42 @@ mod tests {
     }
 
     #[test]
+    fn postcondition_list_reuses_the_return_binder_and_preserves_blocks() {
+        let item = quote! { fn max(a: u32, b: u32) -> u32 { a.max(b) } };
+        let result = postcondition(
+            quote! { |r: u32| -> bool { let a = a; r >= a }; r >= b || r == 0; },
+            item,
+        );
+        let expected: ItemFn = parse_quote! {
+            fn max(a: u32, b: u32) -> u32 {
+                {
+                    ::trust2_contract::internal::entry();
+                    ::trust2_contract::internal::postcondition::<u32, _>(|r: u32| -> bool {
+                        ({ let a = a; r >= a }) && (r >= b || r == 0)
+                    });
+                }
+                a.max(b)
+            }
+        };
+        assert_eq!(parse::<ItemFn>(result).unwrap(), expected);
+    }
+
+    #[test]
+    fn postcondition_rejects_an_empty_list_or_missing_return_binder() {
+        let item = quote! { fn unit() {} };
+        assert!(
+            postcondition(quote! {}, item.clone())
+                .to_string()
+                .contains("at least one postcondition")
+        );
+        assert!(
+            postcondition(quote! { true; false }, item)
+                .to_string()
+                .contains("return-value closure")
+        );
+    }
+
+    #[test]
     fn test_postcondition() {
         let item = quote! {
             fn square(x: u8) -> u8 {
@@ -243,10 +337,16 @@ mod tests {
     }
 
     #[test]
-    fn test_each() {
-        let result = each(quote! { i: u32 in 0..n; i < n });
-        let expect = forall(quote! { |i: u32| !((0) <= i && i < (n)) || (i < n) });
-        assert_eq!(parse::<Expr>(result).unwrap(), parse::<Expr>(expect).unwrap());
+    fn each_range_evaluates_bounds_before_binding_the_variable() {
+        let result = each(quote! { i: u32 in i..=n; i < n });
+        let expected: Expr = parse_quote! {{
+            let __trust2_each_lower: u32 = i;
+            let __trust2_each_upper: u32 = n;
+            ::trust2_contract::internal::forall(
+                |i: u32| !(__trust2_each_lower <= i && i <= __trust2_each_upper) || (i < n)
+            )
+        }};
+        assert_eq!(parse::<Expr>(result).unwrap(), expected);
     }
 
     #[test]
@@ -308,5 +408,28 @@ mod tests {
             parse::<Expr>(expect_exists).unwrap(),
             parse::<Expr>(exists(raw)).unwrap(),
         );
+    }
+
+    #[test]
+    fn precondition_list_matches_a_short_circuit_conjunction() {
+        let item = quote! { fn f(a: bool, b: bool, e: bool) {} };
+        let list = precondition(quote! { a || b; { let p = e; p }; }, item.clone());
+        let conjunction = precondition(quote! { (a || b) && ({ let p = e; p }) }, item);
+        assert_eq!(
+            parse::<ItemFn>(list).unwrap(),
+            parse::<ItemFn>(conjunction).unwrap(),
+        );
+    }
+
+    #[test]
+    fn precondition_list_rejects_missing_conditions() {
+        let item = quote! { fn f() {} };
+        for input in [quote! {}, quote! { ; true }, quote! { true;; false }] {
+            let error = parse::<syn::ItemMacro>(precondition(input, item.clone())).unwrap();
+            assert_eq!(
+                error.mac.path.segments.last().unwrap().ident,
+                "compile_error"
+            );
+        }
     }
 }

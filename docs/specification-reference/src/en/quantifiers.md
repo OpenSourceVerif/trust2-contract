@@ -19,7 +19,7 @@ The domain is a Rust type. For example, quantifying over `u8` concerns its finit
 - `each!(i: T; G; P)` states that `P` holds for every `i` of type `T` satisfying `G`.
 - `each!(i: T in a..b; P)` is the same with `G` being `a <= i && i < b`. `a..=b` includes `b`.
 
-`P` is evaluated only for values in the domain, so `each!(i: usize in 0..v.len(); v[i] > 0)` does not read outside the slice. Both bounds of a range are required. Bounds need not be constant.
+`P` is evaluated only for values in the domain, so `each!(i: usize in 0..v.len(); v[i] > 0)` does not read outside the slice. Provide both range bounds. They are evaluated once in the surrounding scope, before `i` is bound.
 
 {{#rule contract.quantifier.example}}
 

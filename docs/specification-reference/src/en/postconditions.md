@@ -16,6 +16,17 @@ The parameter name is arbitrary: `result` is not a keyword. Its type is the func
 
 Function parameters and method receivers are referenced from the surrounding scope. A captured reference does not by itself denote a snapshot of the data it points to. The intended pre-state notation and its implementation limits are described under [Old-state Expressions](old.md).
 
+## Semicolon-separated lists
+
+In `#[postcondition(|r| P; Q;)]`, all clauses share the return value binder `r`. The list has at least one clause and an optional trailing semicolon. Each clause is a Rust Boolean expression. Evaluation short-circuits in source order, as in `#[postcondition(|r| (P) && (Q))]`. Semicolons inside a block expression follow Rust's block rules.
+
+```rust,ignore
+#[postcondition(|r| r >= a; r >= b;)]
+pub fn max(a: u32, b: u32) -> u32 {
+    if a >= b { a } else { b }
+}
+```
+
 ## Example
 
 ```rust,ignore
@@ -53,4 +64,4 @@ pub fn one() -> u32 {
 
 Writing the same condition as `#[postcondition(|value| positive(value))]` allows extraction. A directly supplied function still needs to be associated with the return-value condition, or rejected with a clear diagnostic at the entry point. Verification limits on the call itself are described under [Logic Expressions](expressions.md#contract.expression.boundary-title).
 
-**Before/after relationships.** Stating that `*p` is one greater on return than on entry still requires [`old`](old.md#contract.old.boundary-title) and a complete state representation for mutable references. Capturing `p` alone does not establish an entry-value snapshot.
+**Before/after relationships.** Stating that `*p` is one greater on return than on entry is written with [`old`](old.md) as `*p == *old(p) + 1`. Verifying it still requires [backend support](old.md#contract.old.boundary-title) for old state and mutable references.
