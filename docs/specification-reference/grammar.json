@@ -1,6 +1,6 @@
 {
   "Specification": {
-    "definition": "FunctionContract | TypeInvariant | ContractStatement",
+    "definition": "FunctionContract | TypeInvariant | ContractStatement | Lemma",
     "chapter": "specifications.md"
   },
   "FunctionContract": {
@@ -24,7 +24,7 @@
     "chapter": "invariants.md"
   },
   "ContractStatement": {
-    "definition": "Assertion | Assumption",
+    "definition": "Assertion | Assumption | Apply",
     "chapter": "statements.md"
   },
   "Condition": {
@@ -74,6 +74,18 @@
   "Assumption": {
     "definition": "\"contract_assume\" \"!\" \"(\" Condition \")\" \";\"",
     "chapter": "assumptions.md"
+  },
+  "Lemma": {
+    "definition": "\"lemma\" \"!\" \"{\" IDENTIFIER \"(\" LemmaParameters? \")\"\n\"requires\" Condition \";\" \"ensures\" Condition \";\" \"}\"",
+    "chapter": "statements.md"
+  },
+  "LemmaParameters": {
+    "definition": "IDENTIFIER \":\" Type (\",\" IDENTIFIER \":\" Type)* \",\"?",
+    "chapter": "statements.md"
+  },
+  "Apply": {
+    "definition": "\"apply\" \"!\" \"(\" IDENTIFIER \"(\" Arguments? \")\" \")\" \";\"",
+    "chapter": "statements.md"
   },
   "ConditionList": {
     "definition": "Condition (\";\" Condition)* \";\"?",
