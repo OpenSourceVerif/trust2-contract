@@ -52,7 +52,7 @@
     "chapter": "expressions.md"
   },
   "Quantifier": {
-    "definition": "(\"forall\" | \"exists\") \"!\" \"(\" QuantifierPredicate \")\"",
+    "definition": "(\"forall\" | \"exists\") \"!\" \"(\" QuantifierPredicate \")\"\n| \"each\" \"!\" \"(\" IDENTIFIER \":\" Type EachDomain \";\" Condition \")\"",
     "chapter": "quantifiers.md"
   },
   "QuantifierPredicate": {
@@ -86,6 +86,10 @@
   "Apply": {
     "definition": "\"apply\" \"!\" \"(\" IDENTIFIER \"(\" Arguments? \")\" \")\" \";\"",
     "chapter": "statements.md"
+  },
+  "EachDomain": {
+    "definition": "\";\" Condition | \"in\" Expr \"..\" Expr | \"in\" Expr \"..=\" Expr",
+    "chapter": "quantifiers.md"
   },
   "ConditionList": {
     "definition": "Condition (\";\" Condition)* \";\"?",

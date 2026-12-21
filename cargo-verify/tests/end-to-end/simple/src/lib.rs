@@ -17,6 +17,13 @@ pub fn square(x: u8) -> u8 {
     x * x
 }
 
+#[postcondition(|r| each!(i: u8; i < n; i < r))]
+#[postcondition(|r| each!(i: u8 in 0..n; i < r))]
+#[postcondition(|r| each!(i: u8 in 0..=n; i <= r))]
+pub fn each_bound(n: u8) -> u8 {
+    n
+}
+
 lemma! {
     transitive(a: i32, b: i32, c: i32)
     requires a <= b && b <= c;

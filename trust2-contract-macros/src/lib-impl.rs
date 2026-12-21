@@ -37,6 +37,11 @@ pub fn exists(expr: TokenStream) -> TokenStream {
     r#impl::exists(expr.into()).into()
 }
 
+#[proc_macro]
+pub fn each(expr: TokenStream) -> TokenStream {
+    r#impl::each(expr.into()).into()
+}
+
 /// Declare a checked proof obligation with a premise and a conclusion.
 #[proc_macro]
 pub fn lemma(input: TokenStream) -> TokenStream {
