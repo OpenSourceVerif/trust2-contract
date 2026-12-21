@@ -33,13 +33,16 @@ pub struct TranslateCtx<'tcx> {
         rustc_borrowck::consumers::BodyWithBorrowckFacts<'tcx>,
     >,
     /// Pre-borrowck MIR bodies stashed for specification closures and `TypeInvariant` methods.
-    pub spec_mir_bodies: HashMap<rustc_hir::def_id::LocalDefId, &'tcx rustc_middle::mir::Body<'tcx>>,
+    pub spec_mir_bodies:
+        HashMap<rustc_hir::def_id::LocalDefId, &'tcx rustc_middle::mir::Body<'tcx>>,
     /// Extracted host specification sites awaiting translation into `PendingFunSpecs`.
     pub(crate) host_spec_sites:
         HashMap<rustc_hir::def_id::LocalDefId, Vec<crate::spec_mir::HostSpecSite>>,
     /// Host-level specifications extracted prior to `mir_borrowck`.
     pub pending_specs:
         std::collections::HashMap<FunDeclId, charon_lib::transform::collect_specs::PendingFunSpecs>,
+    /// Mapping from `rustc` local `DefIndex` to translated `FunDeclId` when pipeline tracing is on.
+    pub trace_fun_defs: Vec<charon_lib::trace::FunDefEntry>,
     /// Path to the toolchain root.
     pub sysroot: PathBuf,
     /// The Hax context

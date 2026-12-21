@@ -209,5 +209,8 @@ Options:
           - soteria
           - tests
 
+      --trace-dir <TRACE_DIR>
+          Optional directory where `charon-driver` writes MIR and ULLBC pipeline trace JSON files
+
   -h, --help
           Print help (see a summary with '-h')

@@ -125,7 +125,7 @@ pub fn apply(input: TokenStream) -> Result<TokenStream> {
             }
         }
     }
-    Ok(quote! { self::#proof(#args) })
+    Ok(quote! { #proof(#args) })
 }
 
 #[cfg(test)]
@@ -146,7 +146,7 @@ mod tests {
         assert!(item.block.stmts.is_empty());
         assert_eq!(
             apply(quote!(ordered(x, -2))).unwrap().to_string(),
-            quote!(self::__trust2_lemma_ordered(x, -2)).to_string()
+            quote!(__trust2_lemma_ordered(x, -2)).to_string()
         );
     }
 
