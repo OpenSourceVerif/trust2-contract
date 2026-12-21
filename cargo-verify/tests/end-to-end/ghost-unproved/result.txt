@@ -2,6 +2,8 @@ exit status: ExitStatus(unix_wait_status(256))
 
 [ghost_unproved]
 requires_matching_input''_ghost_unproved: ✅
+shadowed_assertion''_ghost_unproved: ❌
+shadowed_operand''_ghost_unproved: ❌
 wrong_input''_ghost_unproved: ❌
 wrong_output''_ghost_unproved: ❌
 

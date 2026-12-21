@@ -8,7 +8,7 @@
     "chapter": "function-contracts.md"
   },
   "Precondition": {
-    "definition": "\"#\" \"[\" \"precondition\" \"(\" Condition \")\" \"]\"",
+    "definition": "\"#\" \"[\" \"precondition\" \"(\" ConditionList \")\" \"]\"",
     "chapter": "preconditions.md"
   },
   "Postcondition": {
@@ -16,7 +16,7 @@
     "chapter": "postconditions.md"
   },
   "ResultPredicate": {
-    "definition": "\"|\" IDENTIFIER (\":\" Type)? \"|\" Condition",
+    "definition": "\"|\" IDENTIFIER (\":\" Type)? \"|\" ConditionList",
     "chapter": "postconditions.md"
   },
   "TypeInvariant": {
@@ -74,5 +74,9 @@
   "Assumption": {
     "definition": "\"contract_assume\" \"!\" \"(\" Condition \")\" \";\"",
     "chapter": "assumptions.md"
+  },
+  "ConditionList": {
+    "definition": "Condition (\";\" Condition)* \";\"?",
+    "chapter": "expressions.md"
   }
 }

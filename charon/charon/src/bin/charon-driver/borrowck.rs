@@ -5,6 +5,41 @@ use rustc_middle::{mir, ty};
 use rustc_mir_dataflow::Analysis;
 use std::collections::{BTreeSet, HashMap};
 
+/// Whether a local definition has a runtime NLL body used by the adapter.
+pub(crate) fn has_nll_body(tcx: ty::TyCtxt<'_>, local: rustc_hir::def_id::LocalDefId) -> bool {
+    matches!(
+        tcx.def_kind(local),
+        rustc_hir::def::DefKind::Fn
+            | rustc_hir::def::DefKind::AssocFn
+            | rustc_hir::def::DefKind::Closure
+    ) && !tcx.is_const_fn(local.to_def_id())
+}
+
+/// The loan table stores the root local. Its full place is the typed operand at the
+/// reservation in the fingerprinted ULLBC body. Check every projection before
+/// publishing that link, including the distinction between a field and a dereference.
+fn same_place(
+    place: mir::Place<'_>,
+    mut translated: &Place,
+    locals: &HashMap<usize, LocalId>,
+) -> bool {
+    for elem in place.projection.iter().rev() {
+        let PlaceKind::Projection(base, projection) = &translated.kind else {
+            return false;
+        };
+        match (elem, projection) {
+            (mir::ProjectionElem::Deref, ProjectionElem::Deref) => {}
+            (
+                mir::ProjectionElem::Field(i, _),
+                ProjectionElem::Field(FieldProjKind::Adt(_, None) | FieldProjKind::Tuple(_), j),
+            ) if i.index() == j.index() => {}
+            _ => return false,
+        }
+        translated = base;
+    }
+    matches!(translated.kind, PlaceKind::Local(id) if locals.get(&place.local.index()) == Some(&id))
+}
+
 /// Translate the exact borrowck body, erasing only its types' region names.
 /// The original body stays alive alongside its matching inference context.
 pub fn erase_regions<'tcx>(tcx: ty::TyCtxt<'tcx>, mut body: mir::Body<'tcx>) -> mir::Body<'tcx> {
@@ -19,6 +54,14 @@ pub fn erase_regions<'tcx>(tcx: ty::TyCtxt<'tcx>, mut body: mir::Body<'tcx>) -> 
         }
         fn visit_region(&mut self, value: &mut ty::Region<'tcx>, _: mir::Location) {
             *value = self.0.lifetimes.re_erased;
+        }
+        fn visit_args(&mut self, args: &mut ty::GenericArgsRef<'tcx>, _: mir::Location) {
+            *args = self.0.erase_and_anonymize_regions(*args);
+        }
+        fn visit_const_operand(&mut self, operand: &mut mir::ConstOperand<'tcx>, _: mir::Location) {
+            // The default MIR visitor skips unevaluated const arguments and the
+            // type carried by Const::Ty. Both can contain NLL inference regions.
+            operand.const_ = self.0.erase_and_anonymize_regions(operand.const_);
         }
     }
     Erase(tcx).visit_body(&mut body);
@@ -68,13 +111,6 @@ pub fn adapt<'tcx>(
             }
         }
         for (id, loan) in facts.borrow_set.location_map().values().enumerate() {
-            if !loan.borrowed_place().projection.is_empty()
-                || !loan.assigned_place().projection.is_empty()
-            {
-                return Err(
-                    "borrowck adapter: projected loans/reborrows are not supported yet".into(),
-                );
-            }
             if loan.activation_location() != TwoPhaseActivation::NotTwoPhase {
                 return Err("borrowck adapter: two-phase loans are not supported yet".into());
             }
@@ -88,6 +124,25 @@ pub fn adapt<'tcx>(
             let reserve = *map
                 .get(&loan.reserve_location())
                 .ok_or("borrowck adapter: loan reservation has no unique ULLBC anchor")?;
+            let Some(u::StatementKind::Assign(assigned, Rvalue::Ref { place, .. })) = body.body
+                [reserve.block]
+                .statements
+                .get(reserve.statement_index)
+                .map(|s| &s.kind)
+            else {
+                return Err(
+                    "borrowck adapter: reservation does not designate a ULLBC borrow".into(),
+                );
+            };
+            if !loan.assigned_place().projection.is_empty()
+                || !same_place(loan.assigned_place(), assigned, locals)
+                || !same_place(loan.borrowed_place(), place, locals)
+            {
+                return Err(
+                    "borrowck adapter: unsupported or mismatched projected loan at reservation"
+                        .into(),
+                );
+            }
             regions.insert(loan.region());
             info.loans.push(BorrowckLoan {
                 id,

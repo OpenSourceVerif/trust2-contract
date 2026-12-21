@@ -1,8 +1,10 @@
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::quote;
 use syn::{
-    Attribute, Block, Error, Expr, ExprCall, ExprClosure, FnArg, Item, ItemFn, Lifetime, Pat, Path,
-    ReturnType, Stmt, Token, UnOp, parenthesized,
+    Attribute, Block, Error, Expr, ExprCall, FnArg, Item, ItemFn, Lifetime, Pat, Path, ReturnType,
+    Stmt, Token, UnOp,
+    ext::IdentExt,
+    parenthesized,
     parse::{Parse, ParseStream},
     parse_quote,
     punctuated::Punctuated,
@@ -133,7 +135,21 @@ impl Parse for Invocation {
     }
 }
 
-type Bindings = Vec<(Ident, Ident)>;
+// An ordinary Rust binding hides earlier ghost bindings for the same name.
+type Bindings = Vec<(Ident, Option<Ident>)>;
+
+fn same_name(left: &Ident, right: &Ident) -> bool {
+    left.unraw() == right.unraw()
+}
+
+struct RustBindings<'a>(&'a mut Bindings);
+
+impl VisitMut for RustBindings<'_> {
+    fn visit_pat_ident_mut(&mut self, pat: &mut syn::PatIdent) {
+        self.0.push((pat.ident.clone(), None));
+        visit_mut::visit_pat_ident_mut(self, pat);
+    }
+}
 
 // Restrict erased computations to typed scalar reads and literals. In particular, no
 // call, dereference, indexing, or overloaded operator can have executable effects.
@@ -151,7 +167,8 @@ fn operand(expr: &Expr, bindings: &Bindings) -> syn::Result<TokenStream> {
             let var = bindings
                 .iter()
                 .rev()
-                .find_map(|(source, var)| (source == name).then_some(var))
+                .find(|(source, _)| same_name(source, name))
+                .and_then(|(_, var)| var.as_ref())
                 .unwrap_or(name);
             Ok(quote!(#var))
         }
@@ -167,8 +184,15 @@ fn aliases(bindings: &Bindings) -> TokenStream {
     bindings
         .iter()
         .enumerate()
-        .filter(|(i, (name, _))| !bindings[i + 1..].iter().any(|(later, _)| later == name))
-        .map(|(_, (name, var))| quote!(#[allow(unused_variables)] let #name = #var;))
+        .filter(|(i, (name, _))| {
+            !bindings[i + 1..]
+                .iter()
+                .any(|(later, _)| same_name(later, name))
+        })
+        .filter_map(|(_, (name, var))| {
+            var.as_ref()
+                .map(|var| quote!(#[allow(unused_variables)] let #name = #var;))
+        })
         .collect()
 }
 
@@ -211,9 +235,22 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
         // inputs. The result tuple also lets rustc check whether a binding is required.
         item.sig.inputs.push(parse_quote!(_: ()));
     }
+    let mut parameters = Vec::new();
+    for input in &mut item.sig.inputs {
+        if let FnArg::Typed(input) = input {
+            RustBindings(&mut parameters).visit_pat_mut(&mut input.pat);
+        }
+    }
     for Parameter { name, ty } in inputs {
-        if body.bindings.iter().any(|(existing, _)| *existing == name) {
-            return Err(Error::new(name.span(), "duplicate ghost parameter"));
+        if parameters
+            .iter()
+            .chain(&body.bindings)
+            .any(|(existing, _)| same_name(existing, &name))
+        {
+            return Err(Error::new(
+                name.span(),
+                "ghost parameters must have distinct names from Rust parameters",
+            ));
         }
         let hidden = body.bind(name);
         if verify {
@@ -235,8 +272,11 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
         if body
             .bindings
             .iter()
-            .any(|(name, _)| name == &param.name || name == &result_name)
-            || param.name == result_name
+            .any(|(name, _)| same_name(name, &param.name) || same_name(name, &result_name))
+            || parameters
+                .iter()
+                .any(|(name, _)| same_name(name, &param.name))
+            || same_name(&param.name, &result_name)
         {
             return Err(Error::new(
                 param.name.span(),
@@ -244,11 +284,11 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
             ));
         }
         let mut witness_bindings = body.bindings.clone();
-        witness_bindings.push((result_name, result.clone()));
+        witness_bindings.push((result_name, Some(result.clone())));
         let value = operand(&expr, &witness_bindings)?;
         let ty = param.ty;
         let hidden = body.fresh_binding();
-        post_bindings.push((param.name, hidden.clone()));
+        post_bindings.push((param.name, Some(hidden.clone())));
         witness = Some((hidden, ty, value));
     }
 
@@ -256,20 +296,28 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
         ReturnType::Default => quote!(()),
         ReturnType::Type(_, ty) => quote!(#ty),
     };
-    let contract_aliases = aliases(&body.bindings);
-    let post_aliases = aliases(&post_bindings);
     let crate_name = crate_name_ident();
     for attr in &mut item.attrs {
         if is_annotation(attr.path(), "precondition") && has_signature {
             let expr = attr.meta.require_list()?.tokens.clone();
-            if verify {
-                *attr = parse_quote!(#[::#crate_name::precondition({ #contract_aliases #expr })]);
-            } else {
-                *attr = parse_quote!(#[::#crate_name::precondition(#expr)]);
-            }
+            #[cfg(feature = "verify")]
+            let expr = {
+                let aliases = aliases(&body.bindings);
+                let expr = crate::r#impl::parse::precondition(expr)?;
+                quote!({ #aliases #expr })
+            };
+            *attr = parse_quote!(#[::#crate_name::precondition(#expr)]);
         } else if is_annotation(attr.path(), "postcondition") && has_signature {
-            if verify {
-                let mut closure: ExprClosure = attr.parse_args()?;
+            let expr = attr.meta.require_list()?.tokens.clone();
+            #[cfg(feature = "verify")]
+            let expr = {
+                let expr = crate::r#impl::parse::postcondition(expr)?;
+                let Expr::Closure(mut closure) = expr else {
+                    return Err(Error::new_spanned(
+                        expr,
+                        "expected a postcondition result closure",
+                    ));
+                };
                 if closure.inputs.len() != 1 {
                     return Err(Error::new(
                         closure.inputs.span(),
@@ -282,18 +330,17 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
                 } else {
                     closure.inputs.push(parse_quote!((#result,)));
                 }
+                let aliases = aliases(&post_bindings);
                 let expr = closure.body;
                 closure.body = Box::new(parse_quote!({
-                    #post_aliases
+                    #aliases
                     #[allow(unused_variables)]
                     let #pat = #result;
                     #expr
                 }));
-                *attr = parse_quote!(#[::#crate_name::postcondition(#closure)]);
-            } else {
-                let expr = attr.meta.require_list()?.tokens.clone();
-                *attr = parse_quote!(#[::#crate_name::postcondition(#expr)]);
-            }
+                quote!(#closure)
+            };
+            *attr = parse_quote!(#[::#crate_name::postcondition(#expr)]);
         }
     }
 
@@ -342,7 +389,7 @@ impl Body {
 
     fn bind(&mut self, name: Ident) -> Ident {
         let hidden = self.fresh_binding();
-        self.bindings.push((name, hidden.clone()));
+        self.bindings.push((name, Some(hidden.clone())));
         hidden
     }
 
@@ -366,6 +413,19 @@ impl Body {
         for arg in &mut call.args {
             self.visit_expr_mut(arg);
         }
+        let mut result = result;
+        let first_result_binding = self.bindings.len();
+        RustBindings(&mut self.bindings).visit_pat_mut(&mut result);
+        if let Some(name) = &output
+            && self.bindings[first_result_binding..]
+                .iter()
+                .any(|(ordinary, _)| same_name(ordinary, name))
+        {
+            return Err(Error::new(
+                name.span(),
+                "Rust and ghost result bindings must have distinct names",
+            ));
+        }
         let output = output.map(|name| self.bind(name));
         if cfg!(feature = "verify") {
             call.args.push(parse_quote!(()));
@@ -379,6 +439,21 @@ impl Body {
             }
         } else {
             Ok(parse_quote!(let #result = #call;))
+        }
+    }
+
+    fn visit_condition(&mut self, expr: &mut Expr) {
+        match expr {
+            Expr::Binary(binary) if matches!(binary.op, syn::BinOp::And(_)) => {
+                self.visit_condition(&mut binary.left);
+                self.visit_condition(&mut binary.right);
+            }
+            Expr::Let(binding) => {
+                self.visit_expr_mut(&mut binding.expr);
+                RustBindings(&mut self.bindings).visit_pat_mut(&mut binding.pat);
+            }
+            Expr::Group(group) => self.visit_condition(&mut group.expr),
+            _ => self.visit_expr_mut(expr),
         }
     }
 }
@@ -410,6 +485,9 @@ impl VisitMut for Body {
                 }
             }
             self.visit_stmt_mut(stmt);
+            if let Stmt::Local(local) = stmt {
+                RustBindings(&mut self.bindings).visit_pat_mut(&mut local.pat);
+            }
         }
         self.bindings.truncate(entry_bindings);
     }
@@ -427,6 +505,44 @@ impl VisitMut for Body {
             Expr::Closure(_) | Expr::Async(_) | Expr::Const(_) => {}
             _ => visit_mut::visit_expr_mut(self, expr),
         }
+    }
+
+    fn visit_expr_for_loop_mut(&mut self, expr: &mut syn::ExprForLoop) {
+        self.visit_expr_mut(&mut expr.expr);
+        let scope = self.bindings.len();
+        RustBindings(&mut self.bindings).visit_pat_mut(&mut expr.pat);
+        self.visit_block_mut(&mut expr.body);
+        self.bindings.truncate(scope);
+    }
+
+    fn visit_expr_if_mut(&mut self, expr: &mut syn::ExprIf) {
+        let scope = self.bindings.len();
+        self.visit_condition(&mut expr.cond);
+        self.visit_block_mut(&mut expr.then_branch);
+        self.bindings.truncate(scope);
+        if let Some((_, otherwise)) = &mut expr.else_branch {
+            self.visit_expr_mut(otherwise);
+        }
+    }
+
+    fn visit_expr_while_mut(&mut self, expr: &mut syn::ExprWhile) {
+        let scope = self.bindings.len();
+        self.visit_condition(&mut expr.cond);
+        self.visit_block_mut(&mut expr.body);
+        self.bindings.truncate(scope);
+    }
+
+    fn visit_arm_mut(&mut self, arm: &mut syn::Arm) {
+        let scope = self.bindings.len();
+        match &mut arm.pat {
+            Pat::Guard(guard) => {
+                RustBindings(&mut self.bindings).visit_pat_mut(&mut guard.pat);
+                self.visit_condition(&mut guard.guard);
+            }
+            pat => RustBindings(&mut self.bindings).visit_pat_mut(pat),
+        }
+        self.visit_expr_mut(&mut arm.body);
+        self.bindings.truncate(scope);
     }
 
     fn visit_item_mut(&mut self, _: &mut Item) {}

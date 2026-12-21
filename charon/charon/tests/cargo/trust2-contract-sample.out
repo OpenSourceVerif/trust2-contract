@@ -475,7 +475,7 @@ pub fn to_sorted<'_0>(a: &'_0 [i32]) -> Vec<i32, Global>[{built_in impl Sized fo
         b = move _2
         _0 = forall[
             _1: &'_0 [i32] = &(*_1),
-            _2: &'0 Vec<i32, Global>[{built_in impl Sized for i32}, {built_in impl Sized for Global}, impl_Allocator_for_Global] = &_3,
+            _2: &'0 Vec<i32, Global>[{built_in impl Sized for i32}, {built_in impl Sized for Global}, impl_Allocator_for_Global] = &b,
         ](_3: usize)
         {
             let _0: bool; // return

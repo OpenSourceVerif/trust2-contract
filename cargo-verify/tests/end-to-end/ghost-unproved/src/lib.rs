@@ -17,3 +17,17 @@ pub fn wrong_input() -> i32 {
 pub fn wrong_output(x: i32) -> i32 {
     x
 }
+
+#[ghost(g: i32)]
+#[precondition(g == 0)]
+pub fn shadowed_assertion() {
+    let g = 1;
+    contract_assert!(g == 0);
+}
+
+#[ghost(g: i32)]
+#[precondition(g == 0)]
+pub fn shadowed_operand() {
+    let g = 1;
+    ghost!(let _ = requires_matching_input(0); g);
+}

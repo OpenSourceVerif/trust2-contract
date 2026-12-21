@@ -4,5 +4,6 @@ exit status: ExitStatus(unix_wait_status(0))
 caller''_ghost: ✅
 output_only''_ghost: ✅
 preserve''_ghost: ✅
+restore_ghost_binding''_ghost: ✅
 verify_again''_ghost: ✅
 

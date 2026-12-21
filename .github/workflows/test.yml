@@ -18,16 +18,7 @@ jobs:
       matrix:
         VM:
           - ubuntu-latest
-          - macos-26-intel
           - macos-latest
-        # The Intel OCaml setup fails. Limit the exclusion to the ghost PR while #107 is open.
-        exclude: >-
-          ${{ fromJSON(
-            github.event_name == 'pull_request' &&
-            github.event.pull_request.head.repo.full_name == github.repository &&
-            github.head_ref == 'feat/ghost' &&
-            '[{"VM":"macos-26-intel"}]' || '[]'
-          ) }}
 
     runs-on: ${{ matrix.VM }}
 
@@ -50,5 +41,26 @@ jobs:
         - name: Install Why3find
           run: opam install . --deps-only --yes
 
-      - name: Run tests
-        run: opam exec -- cargo test --all-features --verbose
+      - name: Run workspace tests
+        run: opam exec -- cargo test --workspace --all-features --verbose
+
+      - name: Run Charon tests
+        env:
+          IN_CI: "1"
+          # Known-panic snapshots include diagnostics without machine-specific backtraces.
+          RUST_BACKTRACE: "0"
+        run: opam exec -- cargo test --manifest-path charon/charon/Cargo.toml --locked
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check visualization frontend
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.11.0 --activate
+          pnpm --dir pipeline-viz/web install --frozen-lockfile
+          pnpm --dir pipeline-viz/web run typecheck
+          pnpm --dir pipeline-viz/web run test
+          pnpm --dir pipeline-viz/web run build

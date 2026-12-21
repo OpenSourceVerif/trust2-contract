@@ -6,7 +6,7 @@ use syn::{
 
 use crate::crate_name_ident;
 
-mod parse;
+pub(crate) mod parse;
 
 macro_rules! parse_macro_input {
     ($tokenstream:ident as $ty:ty) => {
@@ -20,14 +20,18 @@ macro_rules! parse_macro_input {
 pub fn precondition(expr: TokenStream, item: TokenStream) -> TokenStream {
     let crate_name_ident = crate_name_ident();
     let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
-    let expr = parse_macro_input!(expr as Expr);
+    let expr = match parse::precondition(expr) {
+        Ok(expr) => expr,
+        Err(err) => return err.into_compile_error(),
+    };
     let mut item = parse_macro_input!(item as ItemFn);
     if let Some(attr) = item
         .attrs
         .iter()
         .find(|attr| crate::ghost::is_annotation(attr.path(), "ghost"))
     {
-        return Error::new_spanned(attr, "put #[ghost] before contract attributes").into_compile_error();
+        return Error::new_spanned(attr, "put #[ghost] before contract attributes")
+            .into_compile_error();
     }
 
     let stmt = parse_quote! {
@@ -46,14 +50,18 @@ pub fn postcondition(expr: TokenStream, item: TokenStream) -> TokenStream {
     let crate_name_ident = crate_name_ident();
     let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
     let expr = parse::replace_keywords(expr, POSTCONDITION_KEYWORDS, &crate_name_ident);
-    let expr = parse_macro_input!(expr as Expr);
+    let expr = match parse::postcondition(expr) {
+        Ok(expr) => expr,
+        Err(err) => return err.into_compile_error(),
+    };
     let mut item = parse_macro_input!(item as ItemFn);
     if let Some(attr) = item
         .attrs
         .iter()
         .find(|attr| crate::ghost::is_annotation(attr.path(), "ghost"))
     {
-        return Error::new_spanned(attr, "put #[ghost] before contract attributes").into_compile_error();
+        return Error::new_spanned(attr, "put #[ghost] before contract attributes")
+            .into_compile_error();
     }
 
     let ty: TokenStream = match item.sig.output {
@@ -202,6 +210,42 @@ mod tests {
     }
 
     #[test]
+    fn postcondition_list_reuses_the_return_binder_and_preserves_blocks() {
+        let item = quote! { fn max(a: u32, b: u32) -> u32 { a.max(b) } };
+        let result = postcondition(
+            quote! { |r: u32| -> bool { let a = a; r >= a }; r >= b || r == 0; },
+            item,
+        );
+        let expected: ItemFn = parse_quote! {
+            fn max(a: u32, b: u32) -> u32 {
+                {
+                    ::trust2_contract::internal::entry();
+                    ::trust2_contract::internal::postcondition::<u32, _>(|r: u32| -> bool {
+                        ({ let a = a; r >= a }) && (r >= b || r == 0)
+                    });
+                }
+                a.max(b)
+            }
+        };
+        assert_eq!(parse::<ItemFn>(result).unwrap(), expected);
+    }
+
+    #[test]
+    fn postcondition_rejects_an_empty_list_or_missing_return_binder() {
+        let item = quote! { fn unit() {} };
+        assert!(
+            postcondition(quote! {}, item.clone())
+                .to_string()
+                .contains("at least one postcondition")
+        );
+        assert!(
+            postcondition(quote! { true; false }, item)
+                .to_string()
+                .contains("return-value closure")
+        );
+    }
+
+    #[test]
     fn test_postcondition() {
         let item = quote! {
             fn square(x: u8) -> u8 {
@@ -287,5 +331,28 @@ mod tests {
             parse::<Expr>(expect_exists).unwrap(),
             parse::<Expr>(exists(raw)).unwrap(),
         );
+    }
+
+    #[test]
+    fn precondition_list_matches_a_short_circuit_conjunction() {
+        let item = quote! { fn f(a: bool, b: bool, e: bool) {} };
+        let list = precondition(quote! { a || b; { let p = e; p }; }, item.clone());
+        let conjunction = precondition(quote! { (a || b) && ({ let p = e; p }) }, item);
+        assert_eq!(
+            parse::<ItemFn>(list).unwrap(),
+            parse::<ItemFn>(conjunction).unwrap(),
+        );
+    }
+
+    #[test]
+    fn precondition_list_rejects_missing_conditions() {
+        let item = quote! { fn f() {} };
+        for input in [quote! {}, quote! { ; true }, quote! { true;; false }] {
+            let error = parse::<syn::ItemMacro>(precondition(input, item.clone())).unwrap();
+            assert_eq!(
+                error.mac.path.segments.last().unwrap().ident,
+                "compile_error"
+            );
+        }
     }
 }

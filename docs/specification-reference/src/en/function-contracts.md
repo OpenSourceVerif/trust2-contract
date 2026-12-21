@@ -81,7 +81,8 @@ with ghost inputs and no ghost result. For a function with only a ghost result, 
 postconditions, and inline assertions or assumptions. A ghost result is available in the
 callee's postconditions. The caller's binding is visible after the call in its enclosing
 block, in inline assertions or assumptions and as an input to another ghost call.
-Ghost bindings have lexical scope in these proof contexts.
+Ghost bindings have lexical scope in these proof contexts. A Rust binding with the same
+name shadows the ghost binding within the Rust binding's scope.
 
 Ghost arguments and witnesses are scalar names or literals. Supported ghost types are
 `bool`, `char`, and the fixed-width signed and unsigned Rust integers. Ghost signatures
