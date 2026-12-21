@@ -2,7 +2,7 @@ use proc_macro2::{Delimiter, Group, Ident, Spacing, TokenStream, TokenTree};
 use quote::quote;
 use syn::{
     Error, Expr, ExprRange, RangeLimits, Result, Token, Type,
-    parse::{Parse, ParseStream},
+    parse::{Parse, ParseStream, Parser},
     parse_quote,
     punctuated::Punctuated,
 };
@@ -66,6 +66,44 @@ impl Parse for Each {
             body,
         })
     }
+}
+
+pub(crate) fn precondition(tokens: TokenStream) -> syn::Result<Expr> {
+    let mut conditions = Conditions::parse_terminated.parse2(tokens)?.into_iter();
+    let Some(first) = conditions.next() else {
+        return Err(Error::new(
+            proc_macro2::Span::call_site(),
+            "expected at least one precondition",
+        ));
+    };
+    Ok(conjoin(first, conditions))
+}
+
+pub(crate) fn postcondition(tokens: TokenStream) -> syn::Result<Expr> {
+    let conditions = Conditions::parse_terminated.parse2(tokens)?;
+    let is_list = conditions.trailing_punct() || conditions.len() > 1;
+    let mut conditions = conditions.into_iter();
+    let Some(first) = conditions.next() else {
+        return Err(Error::new(
+            proc_macro2::Span::call_site(),
+            "expected at least one postcondition",
+        ));
+    };
+    if !is_list {
+        return Ok(first);
+    }
+    let Expr::Closure(mut closure) = first else {
+        return Err(Error::new_spanned(
+            first,
+            "a postcondition list must start with a return-value closure",
+        ));
+    };
+    if conditions.len() != 0 {
+        let body = conjoin(*closure.body, conditions);
+        // An explicit closure return type requires a block body in Rust.
+        closure.body = Box::new(parse_quote!({ #body }));
+    }
+    Ok(Expr::Closure(closure))
 }
 
 /// Tracks preceding punctuation so member accesses (`x.implies`) and path segments (`a::implies`)

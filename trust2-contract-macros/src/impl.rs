@@ -1,14 +1,13 @@
-use proc_macro2::{Ident, Span, TokenStream};
+use proc_macro2::{Span, TokenStream};
 use quote::quote;
 use syn::{
-    Error, Expr, ItemEnum, ItemFn, ItemStruct, ItemUnion, ReturnType, parse::Parser, parse_quote,
-    parse2 as parse,
+    Error, Expr, ItemEnum, ItemFn, ItemStruct, ItemUnion, ReturnType, parse_quote, parse2 as parse,
 };
 
-use std::sync::LazyLock;
+use crate::crate_name_ident;
 
 pub(super) mod lemma;
-mod parse;
+pub(crate) mod parse;
 
 macro_rules! parse_macro_input {
     ($tokenstream:ident as $ty:ty) => {
@@ -22,18 +21,19 @@ macro_rules! parse_macro_input {
 pub fn precondition(expr: TokenStream, item: TokenStream) -> TokenStream {
     let crate_name_ident = crate_name_ident();
     let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
-    let expr = match parse::Conditions::parse_terminated.parse2(expr) {
-        Ok(conditions) => {
-            let mut conditions = conditions.into_iter();
-            let Some(first) = conditions.next() else {
-                return Error::new(Span::call_site(), "expected at least one precondition")
-                    .into_compile_error();
-            };
-            parse::conjoin(first, conditions)
-        }
+    let expr = match parse::precondition(expr) {
+        Ok(expr) => expr,
         Err(err) => return err.into_compile_error(),
     };
     let mut item = parse_macro_input!(item as ItemFn);
+    if let Some(attr) = item
+        .attrs
+        .iter()
+        .find(|attr| crate::ghost::is_annotation(attr.path(), "ghost"))
+    {
+        return Error::new_spanned(attr, "put #[ghost] before contract attributes")
+            .into_compile_error();
+    }
 
     let stmt = parse_quote! {
         {
@@ -51,34 +51,19 @@ pub fn postcondition(expr: TokenStream, item: TokenStream) -> TokenStream {
     let crate_name_ident = crate_name_ident();
     let expr = parse::replace_keywords(expr, COMMON_KEYWORDS, &crate_name_ident);
     let expr = parse::replace_keywords(expr, POSTCONDITION_KEYWORDS, &crate_name_ident);
-    let conditions = match parse::Conditions::parse_terminated.parse2(expr) {
-        Ok(conditions) => conditions,
+    let expr = match parse::postcondition(expr) {
+        Ok(expr) => expr,
         Err(err) => return err.into_compile_error(),
     };
-    let is_list = conditions.trailing_punct() || conditions.len() > 1;
-    let mut conditions = conditions.into_iter();
-    let Some(expr) = conditions.next() else {
-        return Error::new(Span::call_site(), "expected at least one postcondition")
-            .into_compile_error();
-    };
-    let expr = if is_list {
-        let Expr::Closure(mut closure) = expr else {
-            return Error::new_spanned(
-                expr,
-                "a postcondition list must start with a return-value closure",
-            )
-            .into_compile_error();
-        };
-        if conditions.len() != 0 {
-            let body = parse::conjoin(*closure.body, conditions);
-            // An explicit closure return type requires a block body in Rust.
-            closure.body = Box::new(parse_quote! { { #body } });
-        }
-        Expr::Closure(closure)
-    } else {
-        expr
-    };
     let mut item = parse_macro_input!(item as ItemFn);
+    if let Some(attr) = item
+        .attrs
+        .iter()
+        .find(|attr| crate::ghost::is_annotation(attr.path(), "ghost"))
+    {
+        return Error::new_spanned(attr, "put #[ghost] before contract attributes")
+            .into_compile_error();
+    }
 
     let ty: TokenStream = match item.sig.output {
         ReturnType::Default => quote! {
@@ -218,24 +203,6 @@ pub fn each(expr: TokenStream) -> TokenStream {
         }
     }
 }
-
-fn crate_name_ident() -> Ident {
-    Ident::new(&CRATE_NAME, Span::mixed_site())
-}
-
-#[cfg(not(test))]
-static CRATE_NAME: LazyLock<String> = {
-    use proc_macro_crate::FoundCrate;
-
-    LazyLock::new(|| match proc_macro_crate::crate_name("trust2-contract") {
-        Ok(FoundCrate::Name(name)) => name,
-        Ok(_) => "trust2_contract".into(),
-        Err(_) => unreachable!(),
-    })
-};
-
-#[cfg(test)]
-static CRATE_NAME: LazyLock<String> = LazyLock::new(|| "trust2_contract".into());
 
 const COMMON_KEYWORDS: &[&str] = &["implies"];
 
