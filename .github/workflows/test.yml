@@ -20,6 +20,14 @@ jobs:
           - ubuntu-latest
           - macos-26-intel
           - macos-latest
+        # The Intel OCaml setup fails. Limit the exclusion to the ghost PR while #107 is open.
+        exclude: >-
+          ${{ fromJSON(
+            github.event_name == 'pull_request' &&
+            github.event.pull_request.head.repo.full_name == github.repository &&
+            github.head_ref == 'feat/ghost' &&
+            '[{"VM":"macos-26-intel"}]' || '[]'
+          ) }}
 
     runs-on: ${{ matrix.VM }}
 
