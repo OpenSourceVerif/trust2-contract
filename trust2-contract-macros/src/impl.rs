@@ -6,6 +6,7 @@ use syn::{
 
 use crate::crate_name_ident;
 
+pub(super) mod lemma;
 pub(crate) mod parse;
 
 macro_rules! parse_macro_input {
@@ -172,6 +173,37 @@ pub fn exists(expr: TokenStream) -> TokenStream {
     }
 }
 
+pub fn each(expr: TokenStream) -> TokenStream {
+    let parse::Each {
+        var,
+        ty,
+        domain,
+        body,
+    } = parse_macro_input!(expr as parse::Each);
+    match domain {
+        parse::EachDomain::Guard(guard) => forall(quote! { |#var: #ty| !(#guard) || (#body) }),
+        parse::EachDomain::Range { start, end, limits } => {
+            let lower = proc_macro2::Ident::new("__trust2_each_lower", Span::mixed_site());
+            let upper = proc_macro2::Ident::new("__trust2_each_upper", Span::mixed_site());
+            let comparison = match limits {
+                syn::RangeLimits::HalfOpen(_) => quote!(<),
+                syn::RangeLimits::Closed(_) => quote!(<=),
+            };
+            let start =
+                parse::replace_keywords(quote!(#start), COMMON_KEYWORDS, &crate_name_ident());
+            let end = parse::replace_keywords(quote!(#end), COMMON_KEYWORDS, &crate_name_ident());
+            let predicate = forall(quote! {
+                |#var: #ty| !(#lower <= #var && #var #comparison #upper) || (#body)
+            });
+            quote! {{
+                let #lower: #ty = #start;
+                let #upper: #ty = #end;
+                #predicate
+            }}
+        }
+    }
+}
+
 const COMMON_KEYWORDS: &[&str] = &["implies"];
 
 const POSTCONDITION_KEYWORDS: &[&str] = &["old"];
@@ -270,6 +302,19 @@ mod tests {
             parse::<ItemFn>(expect).unwrap(),
             parse::<ItemFn>(result).unwrap(),
         );
+    }
+
+    #[test]
+    fn each_range_evaluates_bounds_before_binding_the_variable() {
+        let result = each(quote! { i: u32 in i..=n; i < n });
+        let expected: Expr = parse_quote! {{
+            let __trust2_each_lower: u32 = i;
+            let __trust2_each_upper: u32 = n;
+            ::trust2_contract::internal::forall(
+                |i: u32| !(__trust2_each_lower <= i && i <= __trust2_each_upper) || (i < n)
+            )
+        }};
+        assert_eq!(parse::<Expr>(result).unwrap(), expected);
     }
 
     #[test]

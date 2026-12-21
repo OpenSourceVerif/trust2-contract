@@ -49,6 +49,8 @@ extern crate rustc_type_ir;
 extern crate charon_lib;
 
 mod borrowck;
+mod mir_liveness;
+mod call_signature;
 mod driver;
 #[macro_use]
 pub mod hax;

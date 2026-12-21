@@ -58,6 +58,22 @@ where
     TypeOutlives0: T: '_0,
 = <opaque>
 
+// Full name: test_crate::foo::{promoted_const}
+fn {promoted_const}() -> &'_ u32
+{
+    let _0: &'0 u32; // return
+    let _1: u32; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = const 9u32
+    _0 = &_1
+    return
+}
+
+// Full name: test_crate::foo::{promoted_const}
+const {promoted_const}: &'_ u32 = {promoted_const}()
+
 // Full name: test_crate::function_call
 fn function_call(_1: u32)
 {
@@ -359,11 +375,8 @@ fn foo()
     let _30: &'12 u32; // anonymous local
     let _31: Option<Arguments<'19>>[{built_in impl Sized for Arguments<'19>}]; // anonymous local
     let _32: &'22 u32; // anonymous local
-    let _33: &'23 u32; // anonymous local
-    let _34: &'31 u32; // anonymous local
-    let _35: u32; // anonymous local
-    let _36: &'_ [u32; 10usize]; // anonymous local
-    let _37: &'_ u32; // anonymous local
+    let _33: &'_ [u32; 10usize]; // anonymous local
+    let _34: &'_ u32; // anonymous local
 
     storage_live(_0)
     storage_live(_32)
@@ -451,10 +464,7 @@ fn foo()
     storage_live(a)
     // Build an array
     a = @ArrayRepeat<u32, 10usize>(const 0u32)
-    ↳⚡ storage_dead(_37)
-        storage_dead(_36)
-        storage_dead(_35)
-        storage_dead(_34)
+    ↳⚡ storage_dead(_34)
         storage_dead(_33)
         undefined_behavior
     storage_live(_16)
@@ -463,24 +473,15 @@ fn foo()
     // `assert_eq`
     _18 = const 9usize
     storage_live(_33)
+    _33 = &a
     storage_live(_34)
-    storage_live(_35)
-    _35 = const 9u32
-    _34 = &_35
-    _33 = move _34
-    storage_live(_36)
-    _36 = &a
-    storage_live(_37)
-    _37 = @ArrayIndexShared<'_, u32, 10usize>(move _36, copy _18)
-    ↳⚡ storage_dead(_37)
-        storage_dead(_36)
-        storage_dead(_35)
-        storage_dead(_34)
+    _34 = @ArrayIndexShared<'_, u32, 10usize>(move _33, copy _18)
+    ↳⚡ storage_dead(_34)
         storage_dead(_33)
         undefined_behavior
-    _17 = &(*_37)
+    _17 = &(*_34)
     storage_live(_19)
-    _32 = move _33
+    _32 = copy {promoted_const}
     _19 = &(*_32)
     _16 = (move _17, move _19)
     storage_dead(_19)
@@ -521,9 +522,6 @@ fn foo()
         storage_dead(_27)
         storage_dead(_26)
         storage_dead(kind)
-        storage_dead(_37)
-        storage_dead(_36)
-        storage_dead(_35)
         storage_dead(_34)
         storage_dead(_33)
         panic(core::panicking::assert_failed)
@@ -549,9 +547,6 @@ fn foo()
     storage_dead(_27)
     storage_dead(_26)
     storage_dead(kind)
-    storage_dead(_37)
-    storage_dead(_36)
-    storage_dead(_35)
     storage_dead(_34)
     storage_dead(_33)
     return

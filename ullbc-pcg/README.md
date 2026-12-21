@@ -1,6 +1,6 @@
 # ULLBC-PCG：CFG 分析与 rustc 借用信息
 
-独立读取 Charon `ullbc_ast::ExprBody` 及对应的 rustc NLL 借用信息并构建 PCG。当前算法按固定版本 MIR-PCG
+独立读取 Charon `ullbc_ast::ExprBody` 及对应的 rustc 借用信息并构建 PCG。当前算法按固定版本 MIR-PCG
 移植字段权限、借用与再借用、引用流动和控制流汇合等规则，在 ULLBC 上独立求解。
 具体源码对应、适配理由和未移植部分见 [ALGORITHM.md](ALGORITHM.md)。
 
@@ -119,7 +119,7 @@ PCG 绘图保留 ULLBC 的 `_0`、`(*r)`、区域编号和程序点，左侧显�
 | `visualization/` | MIR-PCG 网页布局适配；见其 THIRD_PARTY.md |
 | `tests/` | 真实 ULLBC、规则预期与非法输入回归测试 |
 
-Charon 已扩展借用信息导出，AST 版本为 **0.1.228**。旧 `.ullbc` 需要重新提取：
+Charon 已扩展借用信息导出，AST 版本为 **0.1.245**。可用以下脚本重新提取测试输入。
 
 ```sh
 bash ullbc-pcg/scripts/regenerate-fixtures.sh
@@ -133,11 +133,16 @@ bash ullbc-pcg/scripts/regenerate-fixtures.sh
 
 ## 范围与验证
 
-求解器覆盖标量、unit、由这些类型组成的结构体与元组、嵌套字段、标量引用的共享与可变借用、再借用、
-引用移动和共享复制。引用形参从调用方生命周期投影引入，返回引用保留到调用方的来源关系。
-分支在控制流汇合处对齐字段展开树，计算共同可用的能力，合并带路径条件的借用边。
-循环使用工作队列求不动点，支持迭代内建立并归还的借用。支持普通直接调用，以及单一引用输入与返回值共享签名生命周期的调用。调用的生命周期依赖记录为 `CallAbstraction`。需要跨迭代建立借用摘要、需要更一般生命周期关系的调用、
-含引用的聚合、索引和两阶段借用等输入会报告对应的分析限制。NLL 程序点或函数指纹不匹配也会报错。
+求解器跟踪字段、嵌套解引用、数组和切片索引上的权限，处理含引用的聚合、共享与可变再借用、
+两阶段借用的预留与激活。引用形参从调用方生命周期投影引入，返回引用保留到调用方的来源关系。
+分支在汇合处对齐展开树并合并带条件的借用边。循环头用抽象边记录跨迭代的依赖。
+调用签名中相互关联的多个输入和输出投影默认组成一条 `CallAbstraction`。
+`ContractAssert` 读取捕获位置，求解器保留相应的活跃性和读取权限要求。
+
+默认使用 NLL、耦合调用和 eager 折回。驱动可用 `PCG_COUPLING=false` 分开记录调用依赖，
+用 `PCG_PACK_STRATEGY=lazy` 改为按需折回。启用 `PCG_POLONIUS=true` 需要 Charon 同时导出
+Polonius 事实。求解器会拒绝超出支持范围的操作以及与当前函数体不匹配的借用信息。
+PCG 的分析范围和 WhyML 翻译器的支持范围分别由各阶段决定。
 
 `pcg.json` 是后续规约转换可读取的结构化结果。它保存函数和函数体指纹、形参与返回位置、字段路径、
 loan 的创建位置和 rustc region、引用 local 与 rustc region 的对应，以及已求值的 outlives。

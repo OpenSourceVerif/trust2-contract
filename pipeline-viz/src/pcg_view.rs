@@ -43,9 +43,11 @@ use std::{
     panic::{self, AssertUnwindSafe},
 };
 use ullbc_pcg::{
-    Action, Analysis, AppliedAction, BorrowKind, BorrowckQuery, Capability, Edge, EvalStmtPhase,
-    Graph, LifetimeProjection, LocalInfo, Node, PathAlternatives, Place,
-    export::{action_label, place_name},
+    Action, Analysis, AppliedAction, BorrowKind, BorrowckQuery, CallTarget, Capability, Edge,
+    EvalStmtPhase, Graph, LifetimeProjection, LocalInfo, Node, Place, ValidityConditions,
+    export::{
+        applied_action_label, node_name, path_label, place_name, projection_detail, projection_name,
+    },
 };
 
 /// Bundle produced by running `ULLBC-PCG` across a crate's pre-structure ULLBC snapshot.
@@ -236,32 +238,17 @@ fn cap_symbol(cap: Capability) -> &'static str {
     }
 }
 
-fn format_path_condition(alts: &PathAlternatives) -> Box<str> {
-    alts.iter()
-        .map(|conj| {
-            conj.iter()
-                .map(|e| format!("bb{}→bb{}", e.from.index(), e.to.index()))
-                .collect::<Vec<_>>()
-                .join(" ∧ ")
-        })
-        .collect::<Vec<_>>()
-        .join(" ∨ ")
-        .into_boxed_str()
+fn format_path_condition(conditions: &ValidityConditions) -> Box<str> {
+    path_label(conditions).into_boxed_str()
 }
 
-fn format_projection_short(p: LifetimeProjection, locals: &[LocalInfo]) -> String {
-    let mut s = format!(
-        "{}|'{}",
-        place_name(Place::Local(p.reference), locals),
-        p.region.index()
-    );
-    if let Some(snap) = p.base_label {
-        s.push_str(&format!(" [old@{}]", snap.location));
+fn callee_name(krate: &TranslatedCrate, target: CallTarget) -> String {
+    match target {
+        CallTarget::Direct(id) => krate
+            .item_short_name(id)
+            .to_string_with_ctx(&krate.into_fmt()),
+        _ => target.to_string(),
     }
-    if let Some(snap) = p.label {
-        s.push_str(&format!(" [@{}]", snap.location));
-    }
-    s
 }
 
 fn node_stable_id(node: Node) -> Box<str> {
@@ -271,29 +258,24 @@ fn node_stable_id(node: Node) -> Box<str> {
         Node::Place(Place::Field { local, projection }) => {
             format!("fld:{}:{projection}", local.index()).into_boxed_str()
         }
+        // Compiler operand regions are metadata, not part of projection identity.
         Node::LifetimeProjection(p) => format!(
-            "lp:{}:{}:{:?}:{:?}",
-            p.reference.index(),
+            "lp:{:?}:{}:{:?}:{:?}",
+            p.place(),
             p.region.index(),
-            p.base_label
-                .map(|s| (s.location.block.index(), s.location.statement_index)),
+            p.base_label,
             p.label
-                .map(|s| (s.location.block.index(), s.location.statement_index)),
         )
         .into_boxed_str(),
         Node::ArgumentProjection { argument, region } => {
             format!("arg:{}:{}", argument.index(), region.index()).into_boxed_str()
         }
-        Node::PreviousReference {
-            reference,
-            snapshot,
-        } => format!(
-            "prev:{}:{}:{}",
-            reference.index(),
-            snapshot.location.block.index(),
-            snapshot.location.statement_index
-        )
-        .into_boxed_str(),
+        Node::PreviousPlace { place, snapshot } => {
+            format!("prev:{place:?}:{snapshot:?}").into_boxed_str()
+        }
+        Node::Place(place) => format!("deref:{place:?}").into_boxed_str(),
+        Node::ConstantProjection(p) => format!("const:{p:?}").into_boxed_str(),
+        Node::StringProjection(p) => format!("string:{p:?}").into_boxed_str(),
     }
 }
 
@@ -303,40 +285,43 @@ fn project_graph(
     locals: &[LocalInfo],
     facts: &BodyBorrowckInfo,
 ) -> PcgGraphView {
-    let fmt = krate.into_fmt();
     let mut node_set: BTreeSet<Node> = graph
         .capabilities
         .iter()
         .map(|c| Node::Place(c.place))
         .collect();
+    let mut edges = Vec::new();
     for &base in &graph.expanded {
         node_set.insert(Node::Place(base));
-        if let Some(local_info) = locals.get(base.local().index()) {
-            for (idx, f) in local_info.fields.iter().enumerate() {
-                if f.parent == base {
-                    node_set.insert(Node::Place(Place::Field {
-                        local: base.local(),
-                        projection: idx,
-                    }));
-                }
-            }
+        let base_name = place_name(base, locals);
+        for child in graph.expanded_children(base, &locals[base.local().index()]) {
+            node_set.insert(Node::Place(child));
+            let name = place_name(child, locals);
+            edges.push(PcgEdgeView {
+                from: node_stable_id(Node::Place(base)),
+                to: node_stable_id(Node::Place(child)),
+                kind: "field",
+                label: name.strip_prefix(&base_name).unwrap_or(&name).into(),
+                path_condition: None,
+                detail: "Owned place expansion".into(),
+            });
         }
     }
     for edge in &graph.edges {
         node_set.extend(edge.sources());
-        node_set.insert(edge.target());
+        node_set.extend(edge.targets());
     }
 
-    let nodes: Vec<PcgNodeView> = node_set
+    let mut nodes: Vec<PcgNodeView> = node_set
         .iter()
         .map(|&node| {
             let id = node_stable_id(node);
-            match node {
+            let (kind, detail) = match node {
                 Node::Place(place) => {
                     let cap = graph.capability(place).map(cap_symbol);
                     let cap_str = cap.unwrap_or("∅");
                     let pname = place_name(place, locals);
-                    let kind = if matches!(place, Place::Deref(_)) {
+                    let kind = if place.deref_parent().is_some() {
                         "deref_place"
                     } else {
                         "place"
@@ -347,98 +332,43 @@ fn project_graph(
                         if expanded { " (expanded)" } else { "" }
                     )
                     .into_boxed_str();
-                    PcgNodeView {
+                    return PcgNodeView {
                         id,
                         kind,
                         label: format!("{pname}: {cap_str}").into_boxed_str(),
                         capability: cap,
                         expanded,
                         detail,
-                    }
+                    };
                 }
-                Node::LifetimeProjection(p) => {
-                    let label = format_projection_short(p, locals).into_boxed_str();
-                    let nll_region = facts
-                        .reference_regions
-                        .iter()
-                        .find(|r| r.local == p.reference)
-                        .map(|r| format!("'?{}", r.region))
-                        .unwrap_or_else(|| "n/a".to_owned());
-                    let detail = format!(
-                        "Lifetime projection `{label}` (ULLBC region '{}, rustc NLL {nll_region})",
-                        p.region.index()
-                    )
-                    .into_boxed_str();
-                    PcgNodeView {
-                        id,
-                        kind: "lifetime_proj",
-                        label,
-                        capability: None,
-                        expanded: false,
-                        detail,
-                    }
+                Node::LifetimeProjection(p) => (
+                    "lifetime_proj",
+                    projection_detail(p, locals, facts).into_boxed_str(),
+                ),
+                Node::ArgumentProjection { .. } => (
+                    "caller_proj",
+                    "Caller-supplied referent lifetime projection".into(),
+                ),
+                Node::PreviousPlace { .. } => ("prev_ref", "Retired place snapshot".into()),
+                Node::ConstantProjection(_) => {
+                    ("constant_proj", "Constant lifetime projection".into())
                 }
-                Node::ArgumentProjection { argument, region } => {
-                    let pname = place_name(Place::Local(argument), locals);
-                    let label = format!("caller({pname})|'{}", region.index()).into_boxed_str();
-                    PcgNodeView {
-                        id,
-                        kind: "caller_proj",
-                        label,
-                        capability: None,
-                        expanded: false,
-                        detail: "Caller-supplied referent lifetime projection".into(),
-                    }
-                }
-                Node::PreviousReference {
-                    reference,
-                    snapshot,
-                } => {
-                    let pname = place_name(Place::Local(reference), locals);
-                    let label = format!("{pname} [old@{}]", snapshot.location).into_boxed_str();
-                    PcgNodeView {
-                        id,
-                        kind: "prev_ref",
-                        label,
-                        capability: None,
-                        expanded: false,
-                        detail: "Retired stack reference snapshot".into(),
-                    }
-                }
+                Node::StringProjection(_) => ("string_proj", "Literal lifetime projection".into()),
+            };
+            PcgNodeView {
+                id,
+                kind,
+                label: node_name(node, locals).into_boxed_str(),
+                capability: None,
+                expanded: false,
+                detail,
             }
         })
         .collect();
 
-    let mut edges: Vec<PcgEdgeView> = Vec::new();
-    for &base in &graph.expanded {
-        if let Some(local_info) = locals.get(base.local().index()) {
-            let from_id = node_stable_id(Node::Place(base));
-            for (idx, f) in local_info.fields.iter().enumerate() {
-                if f.parent == base {
-                    let child = Place::Field {
-                        local: base.local(),
-                        projection: idx,
-                    };
-                    let field_label = f
-                        .name
-                        .as_deref()
-                        .map_or_else(|| format!(".{}", f.index.index()), |n| format!(".{n}"));
-                    edges.push(PcgEdgeView {
-                        from: from_id.clone(),
-                        to: node_stable_id(Node::Place(child)),
-                        kind: "field",
-                        label: field_label.into_boxed_str(),
-                        path_condition: None,
-                        detail: "Owned place field expansion".into(),
-                    });
-                }
-            }
-        }
-    }
-
     for edge in &graph.edges {
         let path_condition = graph.condition(edge).map(format_path_condition);
-        let (kind, label, detail) = match edge {
+        let (kind, label, detail): (_, Box<str>, Box<str>) = match edge {
             Edge::Borrow {
                 location,
                 borrow_kind,
@@ -448,20 +378,23 @@ fn project_graph(
                     l.reserve.block == location.block
                         && l.reserve.statement_index == location.statement_index
                 });
-                let is_mut = *borrow_kind == BorrowKind::Mutable;
+                let is_mut = matches!(
+                    borrow_kind,
+                    BorrowKind::Mutable | BorrowKind::TwoPhaseMutable
+                );
                 let k = if is_mut {
                     "borrow_mut"
                 } else {
                     "borrow_shared"
                 };
+                let op = match borrow_kind {
+                    BorrowKind::TwoPhaseMutable => "&mut (two-phase)",
+                    BorrowKind::Mutable => "&mut",
+                    _ => "&",
+                };
                 let lbl = match loan {
-                    Some(l) => format!(
-                        "bw{}: {} '?{}",
-                        l.id,
-                        if is_mut { "&mut" } else { "&" },
-                        l.region
-                    ),
-                    None => "reborrow &".to_owned(),
+                    Some(l) => format!("bw{}: {} '?{}", l.id, op, l.region),
+                    None => format!("reborrow {op}"),
                 };
                 let det = format!("Borrow reserved at {location}");
                 (k, lbl.into_boxed_str(), det.into_boxed_str())
@@ -484,7 +417,7 @@ fn project_graph(
             Edge::CallAbstraction {
                 callee, location, ..
             } => {
-                let callee_short = krate.item_short_name(*callee).to_string_with_ctx(&fmt);
+                let callee_short = callee_name(krate, *callee);
                 (
                     "call_abstraction",
                     format!("call {callee_short}").into_boxed_str(),
@@ -492,24 +425,98 @@ fn project_graph(
                         .into_boxed_str(),
                 )
             }
+            Edge::BorrowExpansion { .. } => (
+                "borrow_expansion",
+                "expand".into(),
+                "Borrowed field expansion".into(),
+            ),
+            Edge::ProjectionExpansion { .. } => (
+                "projection_expansion",
+                "expand".into(),
+                "Lifetime projection expansion".into(),
+            ),
+            Edge::ConstantFlow { .. } | Edge::StringFlow { .. } => {
+                ("borrow_flow", "const".into(), "Constant borrow flow".into())
+            }
+            Edge::Delegation { .. } => (
+                "delegation",
+                "delegates".into(),
+                "Raw address delegation".into(),
+            ),
+            Edge::RawDeref { .. } => (
+                "raw_deref",
+                "raw deref".into(),
+                "Raw pointer dereference".into(),
+            ),
+            Edge::LoopAbstraction { head, .. }
+            | Edge::LocalLoopAbstraction { head, .. }
+            | Edge::ProjectionLoopAbstraction { head, .. } => (
+                "loop_abstraction",
+                format!("loop bb{}", head.index()).into_boxed_str(),
+                "Loop-carried lifetime dependency".into(),
+            ),
         };
-        let to_id = node_stable_id(edge.target());
-        for src in edge.sources() {
+        let sources = edge.sources();
+        let targets = edge.targets();
+        let coupled_call = matches!(edge, Edge::CallAbstraction { .. })
+            && (sources.len() != 1 || targets.len() != 1);
+        let mut connect = |from, to| {
             edges.push(PcgEdgeView {
-                from: node_stable_id(src),
-                to: to_id.clone(),
+                from,
+                to,
                 kind,
-                label: label.clone(),
+                label: if coupled_call {
+                    "".into()
+                } else {
+                    label.clone()
+                },
                 path_condition: path_condition.clone(),
                 detail: detail.clone(),
+            })
+        };
+        // A single junction keeps the entire signature dependency visible.
+        if coupled_call && let Edge::CallAbstraction { location, .. } = edge {
+            let ids = |nodes: &[Node]| {
+                nodes
+                    .iter()
+                    .copied()
+                    .map(node_stable_id)
+                    .collect::<Vec<_>>()
+                    .join(",")
+            };
+            let id =
+                format!("call:{location}:{}->{}", ids(&sources), ids(&targets)).into_boxed_str();
+            for src in sources {
+                connect(node_stable_id(src), id.clone());
+            }
+            for target in targets {
+                connect(id.clone(), node_stable_id(target));
+            }
+            nodes.push(PcgNodeView {
+                id,
+                kind: "call",
+                label,
+                capability: None,
+                expanded: false,
+                detail,
             });
+        } else {
+            for src in sources {
+                for &target in &targets {
+                    connect(node_stable_id(src), node_stable_id(target));
+                }
+            }
         }
         if let Edge::Borrow {
-            borrowed, assigned, ..
+            borrowed,
+            borrowed_at: None,
+            assigned,
+            ..
         } = edge
         {
-            let deref_node = Node::Place(Place::Deref(assigned.reference));
+            let deref_node = Node::Place(assigned.referent());
             if assigned.base_label.is_none()
+                && assigned.label.is_none()
                 && path_condition.is_none()
                 && node_set.contains(&deref_node)
             {
@@ -542,6 +549,12 @@ fn action_kind_tag(action: &Action) -> &'static str {
         Action::AddEdge { .. } => "add_edge",
         Action::RemoveEdge { .. } => "remove_edge",
         Action::LabelProjection { .. } => "label_projection",
+        Action::RepackProjection { .. } => "repack_projection",
+        Action::LabelPlace { .. } => "label_place",
+        Action::MoveProjectedValue { .. } => "move_projected_value",
+        Action::LabelPlaceForWrite { .. } => "label_place_for_write",
+        Action::ClearExpansionSourceLabels { .. } => "clear_expansion_source_labels",
+        Action::UpdateRawDerefCapabilities { .. } => "update_raw_deref_capabilities",
     }
 }
 
@@ -604,18 +617,19 @@ fn classify_semantic_anchor(
                     borrow_kind,
                     ..
                 },
+            initializes_reference: true,
         } => {
-            let op = if *borrow_kind == BorrowKind::Mutable {
-                "Borrow &mut"
-            } else {
-                "Borrow &"
+            let op = match borrow_kind {
+                BorrowKind::TwoPhaseMutable => "Reserve &mut",
+                BorrowKind::Mutable => "Borrow &mut",
+                _ => "Borrow &",
             };
             Some((
                 "borrow",
                 format!(
                     "{op} {} → {}{cond_suffix}",
                     place_name(*borrowed, locals),
-                    format_projection_short(*assigned, locals)
+                    projection_name(*assigned, locals)
                 )
                 .into_boxed_str(),
             ))
@@ -628,7 +642,7 @@ fn classify_semantic_anchor(
             "resolve",
             format!(
                 "Resolve {} → restore {}{cond_suffix}",
-                format_projection_short(*assigned, locals),
+                projection_name(*assigned, locals),
                 place_name(*borrowed, locals)
             )
             .into_boxed_str(),
@@ -638,14 +652,19 @@ fn classify_semantic_anchor(
                 callee, from, to, ..
             },
         } => {
-            let fmt = krate.into_fmt();
-            let callee_name = krate.item_short_name(*callee).to_string_with_ctx(&fmt);
+            let callee_name = callee_name(krate, *callee);
             Some((
                 "resolve",
                 format!(
                     "Resolve {} ({callee_name}) → unblock {}{cond_suffix}",
-                    format_projection_short(*to, locals),
-                    format_projection_short(*from, locals)
+                    to.iter()
+                        .map(|p| projection_name(*p, locals))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    from.iter()
+                        .map(|i| node_name(i.node(), locals))
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 )
                 .into_boxed_str(),
             ))
@@ -655,7 +674,27 @@ fn classify_semantic_anchor(
 }
 
 fn format_query(q: &BorrowckQuery, locals: &[LocalInfo]) -> Box<str> {
+    let outlives = |from: Node, to: LifetimeProjection, result: bool| {
+        format!(
+            "outlives({}, {}) = {result}",
+            node_name(from, locals),
+            projection_name(to, locals)
+        )
+        .into_boxed_str()
+    };
     match q {
+        BorrowckQuery::CallOrderFallback { reason } => {
+            format!("Call order fallback: {reason:?}").into_boxed_str()
+        }
+        BorrowckQuery::ProjectionOutlives { from, to, result } => {
+            outlives(Node::LifetimeProjection(*from), *to, *result)
+        }
+        BorrowckQuery::StringOutlives { from, to, result } => {
+            outlives(Node::StringProjection(*from), *to, *result)
+        }
+        BorrowckQuery::ConstantOutlives { from, to, result } => {
+            outlives(Node::ConstantProjection(*from), *to, *result)
+        }
         BorrowckQuery::LoanInScope {
             loan,
             location,
@@ -720,7 +759,7 @@ fn project_analyzed_function(
                     .iter()
                     .map(|applied| PcgActionStepView {
                         kind: action_kind_tag(&applied.action),
-                        label: action_label(&applied.action, &analysis.locals).into_boxed_str(),
+                        label: applied_action_label(applied, &analysis.locals).into_boxed_str(),
                         path_condition: applied.condition.as_ref().map(format_path_condition),
                         anchor_id: None,
                         after: project_graph(krate, &applied.after, &analysis.locals, facts),
@@ -786,7 +825,7 @@ fn project_analyzed_function(
                             });
                         step_views.push(PcgActionStepView {
                             kind: action_kind_tag(&applied.action),
-                            label: action_label(&applied.action, &analysis.locals).into_boxed_str(),
+                            label: applied_action_label(applied, &analysis.locals).into_boxed_str(),
                             path_condition: applied.condition.as_ref().map(format_path_condition),
                             anchor_id,
                             after: project_graph(krate, &applied.after, &analysis.locals, facts),
@@ -871,7 +910,7 @@ fn project_analyzed_function(
                     );
                     step_views.push(PcgActionStepView {
                         kind: action_kind_tag(&applied.action),
-                        label: action_label(&applied.action, &analysis.locals).into_boxed_str(),
+                        label: applied_action_label(applied, &analysis.locals).into_boxed_str(),
                         path_condition: applied.condition.as_ref().map(format_path_condition),
                         anchor_id,
                         after: project_graph(krate, &applied.after, &analysis.locals, facts),

@@ -105,6 +105,15 @@ fn borrow_operand_postcondition_precedes_post_main_borrow_edge() {
         borrow.after().capability(Place::Local(r)),
         Some(Capability::Exclusive)
     );
+    let [creation] = borrow.phase(Phase::PostMain).actions.as_slice() else {
+        panic!("expected one transition for reference initialization and loan creation");
+    };
+    assert!(matches!(
+        creation.action,
+        Action::AddEdge { edge: Edge::Borrow { .. }, initializes_reference: true }
+    ));
+    assert_eq!(creation.after.capability(Place::Local(r)), Some(Capability::Exclusive));
+    assert_eq!(creation.after.borrows().count(), 1);
     assert_eq!(
         borrow.after().capability(Place::Deref(r)),
         None,
@@ -144,14 +153,22 @@ fn deref_is_obtained_on_demand_then_target_is_weakened_and_initialized() {
             matches!(
                 a.action,
                 Action::AddEdge {
-                    edge: Edge::Deref { .. }
+                    edge: Edge::Deref { .. },
+                    initializes_reference: false,
                 }
             )
         })
         .unwrap();
     let weaken = pre.actions.iter().position(|a| matches!(a.action, Action::SetCapability { place: Place::Deref(id), from: Some(Capability::Exclusive), to: Some(Capability::Write), reason: CapabilityReason::PrepareWrite } if id == r)).unwrap();
-    assert!(expand < weaken);
-    assert!(pre.after.edges.iter().any(|e| matches!(e, Edge::Borrow { assigned, .. } if assigned.label == Some(Snapshot { location: write.location, phase: Phase::PreMain }))));
+    let complete = &pre.actions[expand + 1];
+    assert!(matches!(complete.action, Action::LabelProjection {
+        deref_capability: Some(Capability::Exclusive), ..
+    }));
+    assert_eq!(pre.actions[expand].after.capability(Place::Deref(r)), None);
+    assert_eq!(complete.after.capability(Place::Local(r)), Some(Capability::ShallowExclusive));
+    assert_eq!(complete.after.capability(Place::Deref(r)), Some(Capability::Exclusive));
+    assert!(expand + 1 < weaken);
+    assert!(pre.after.edges.iter().any(|e| matches!(e, Edge::Borrow { assigned, .. } if assigned.label == Some(Snapshot { location: write.location, phase: Phase::PreMain }.into()))));
     assert_eq!(
         write.after().capability(Place::Deref(r)),
         Some(Capability::Exclusive)
@@ -235,7 +252,8 @@ fn live_reference_is_reexpanded_without_releasing_its_borrow() {
             .any(|a| matches!(
                 a.action,
                 Action::AddEdge {
-                    edge: Edge::Deref { .. }
+                    edge: Edge::Deref { .. },
+                    initializes_reference: false,
                 }
             ))
     );
@@ -247,7 +265,9 @@ fn old_reference_projection_survives_while_live_destination_depends_on_it() {
     let (x, r, s) = (local(&body, "x"), local(&body, "r"), local(&body, "s"));
     let result = analyze(&body).unwrap();
     let use_s = result.points.iter().find(|p| p.actions().any(|a|
-        matches!(a.action, Action::AddEdge { edge: Edge::Deref { reference, .. } } if reference == s))).unwrap();
+        matches!(a.action, Action::AddEdge {
+            edge: Edge::Deref { reference, .. }, initializes_reference: false
+        } if reference == s))).unwrap();
     let graph = &use_s.phase(Phase::PreOperands).after;
     assert_eq!(graph.capability(Place::Local(x)), None);
     assert!(
@@ -289,12 +309,17 @@ fn four_phases_and_action_snapshots_form_a_continuous_trace() {
                 let mut graph = &phase.before;
                 for applied in &phase.actions {
                     if let Action::Require { place, capability } = applied.action {
-                        assert!(
+                        let at_check = if applied.before_action.is_empty() {
+                            assert_eq!(graph, &applied.after);
                             graph
+                        } else {
+                            &applied.after
+                        };
+                        assert!(
+                            at_check
                                 .capability(place)
                                 .is_some_and(|k| k.permits(capability))
                         );
-                        assert_eq!(graph, &applied.after);
                     }
                     graph = &applied.after;
                 }
@@ -303,7 +328,12 @@ fn four_phases_and_action_snapshots_form_a_continuous_trace() {
             }
         }
         for adjacent in result.points.windows(2) {
-            assert_eq!(adjacent[0].after(), &adjacent[1].initial);
+            let mut previous = adjacent[0].after();
+            for phase in adjacent[1].erased_reads.iter().flat_map(|read| &read.phases) {
+                assert_eq!(previous, &phase.before);
+                previous = &phase.after;
+            }
+            assert_eq!(previous, &adjacent[1].initial);
         }
     }
 }
@@ -360,7 +390,8 @@ fn moving_reference_labels_old_value_then_connects_borrow_flow() {
                         edge: Edge::BorrowFlow {
                             operand: OperandKind::Move,
                             ..
-                        }
+                        },
+                        initializes_reference: false,
                     }
                 )
             })
@@ -368,7 +399,7 @@ fn moving_reference_labels_old_value_then_connects_borrow_flow() {
         .unwrap();
     let post = &movement.phase(Phase::PostOperands).after;
     assert_eq!(post.capability(Place::Local(r)), Some(Capability::Write));
-    assert!(post.edges.iter().any(|e| matches!(e, Edge::Borrow { assigned, .. } if assigned.base_label == Some(Snapshot { location: movement.location, phase: Phase::PostOperands }))));
+    assert!(post.edges.iter().any(|e| matches!(e, Edge::Borrow { assigned, .. } if assigned.base_label == Some(ullbc_pcg::ValueSnapshot::Before(Snapshot { location: movement.location, phase: Phase::PostOperands })))));
     assert!(movement.after().edges.iter().any(|e| matches!(e, Edge::BorrowFlow { from, to, operand: OperandKind::Move } if from.base_label.is_some() && to.reference == s)));
     assert!(!movement.actions().any(|a| matches!(
         a.action,
@@ -379,8 +410,10 @@ fn moving_reference_labels_old_value_then_connects_borrow_flow() {
 }
 #[test]
 fn unsupported_legacy_facts_and_stale_cfg_are_rejected() {
+    let mut legacy = fixture("overwrite_reference");
+    legacy.facts.unsupported = Some("borrowck adapter: legacy reborrow information lost".into());
     assert_eq!(
-        analyze(&fixture("overwrite_reference")).unwrap_err().kind,
+        analyze(&legacy).err().unwrap().kind,
         ErrorKind::Unsupported
     );
     let mut body = fixture("mutable_borrow");

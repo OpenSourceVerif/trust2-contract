@@ -21,11 +21,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Err("Charon reported extraction errors; refusing partial input".into());
     }
     let krate = &data.translated;
-    let output = ullbc_pcg::export::write(
-        krate,
-        ullbc_pcg::select_function(krate, function.map(String::as_str))?,
-        Path::new(output_dir),
-    )?;
+    let function = ullbc_pcg::select_function(krate, function.map(String::as_str))?;
+    let settings = ullbc_pcg::SolverSettings::from_environment()?;
+    let analysis = ullbc_pcg::analyze_function_with_settings(krate, function, settings)?;
+    let output = ullbc_pcg::export::write_analysis(krate, &analysis, Path::new(output_dir))?;
     println!(
         "Analyzed {}: {} ULLBC locations → {}/analysis.json",
         output.name,

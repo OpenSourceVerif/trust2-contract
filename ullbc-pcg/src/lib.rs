@@ -1,5 +1,5 @@
-//! Independent CFG PCG construction over Charon ULLBC and adapted rustc NLL facts.
-//! The solver takes typed ULLBC places and adapted NLL facts. The crate entry
+//! Independent CFG PCG construction over Charon ULLBC and adapted rustc borrow facts.
+//! The solver takes typed ULLBC places and adapted borrow facts. The crate entry
 //! point resolves field layouts and produces owned repacks, borrow graph edges
 //! and path-conditioned actions before control-flow reconstruction.
 mod analysis;
@@ -8,6 +8,7 @@ pub mod export;
 mod graph;
 mod input;
 mod liveness;
+mod loops;
 mod pcg;
 mod places;
 pub use pcg::EvalStmtPhase;
@@ -18,13 +19,62 @@ use charon_lib::ullbc_ast as u;
 pub use graph::*;
 pub use results::*;
 
+/// MIR-PCG groups connected call lifetime dependencies into one hyperedge by default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct SolverSettings {
+    pub coupling: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub polonius: bool,
+    pub pack_strategy: PackStrategy,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PackStrategy {
+    #[default]
+    Eager,
+    Lazy,
+}
+
+impl Default for SolverSettings {
+    fn default() -> Self {
+        Self { coupling: true, pack_strategy: PackStrategy::Eager, polonius: false }
+    }
+}
+
+impl SolverSettings {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn from_environment() -> Result<Self, String> {
+        let coupling = match std::env::var("PCG_COUPLING").as_deref() {
+            Err(std::env::VarError::NotPresent) | Ok("" | "true" | "1") => true,
+            Ok("false" | "0") => false,
+            _ => return Err("PCG_COUPLING expects true, false, 1, 0 or an empty value".into()),
+        };
+        let pack_strategy = match std::env::var("PCG_PACK_STRATEGY") {
+            Err(std::env::VarError::NotPresent) => PackStrategy::Eager,
+            Ok(value) if value.trim().eq_ignore_ascii_case("eager") => PackStrategy::Eager,
+            Ok(value) if value.trim().eq_ignore_ascii_case("lazy") => PackStrategy::Lazy,
+            _ => return Err("PCG_PACK_STRATEGY expects eager or lazy".into()),
+        };
+        let polonius = match std::env::var("PCG_POLONIUS").as_deref() {
+            Err(std::env::VarError::NotPresent) | Ok("" | "false" | "0") => false,
+            Ok("true" | "1") => true,
+            _ => return Err("PCG_POLONIUS expects true, false, 1, 0 or an empty value".into()),
+        };
+        Ok(Self { coupling, pack_strategy, polonius })
+    }
+}
+
 /// Propagates a fresh PCG over the reachable ULLBC CFG using matching compiler facts.
 /// Returns no partial Analysis when the body or metadata is unsupported/invalid.
 pub fn analyze(
     body: &u::ExprBody,
     facts: &charon_lib::ast::BodyBorrowckInfo,
 ) -> Result<Analysis, AnalysisError> {
-    analysis::run(body, facts, None)
+    analysis::run(body, facts, None, SolverSettings::default())
 }
 
 use charon_lib::{
@@ -40,6 +90,8 @@ use charon_lib::{
 #[derive(serde::Serialize)]
 pub struct FunctionAnalysis {
     pub schema_version: u32,
+    #[serde(skip_serializing_if = "SolverSettings::is_default")]
+    pub settings: SolverSettings,
     pub function_id: charon_lib::ast::FunDeclId,
     pub analysis_stage: &'static str,
     pub body_fingerprint: String,
@@ -97,10 +149,19 @@ pub fn analyze_function(
     krate: &TranslatedCrate,
     function: &FunDecl,
 ) -> Result<FunctionAnalysis, Box<dyn std::error::Error>> {
+    analyze_function_with_settings(krate, function, SolverSettings::default())
+}
+
+pub fn analyze_function_with_settings(
+    krate: &TranslatedCrate,
+    function: &FunDecl,
+    settings: SolverSettings,
+) -> Result<FunctionAnalysis, Box<dyn std::error::Error>> {
     let input = function_input(krate, function)?;
-    let analysis = analysis::run(input.body, input.facts, Some(krate))?;
+    let analysis = analysis::run(input.body, input.facts, Some(krate), settings)?;
     Ok(FunctionAnalysis {
-        schema_version: 1,
+        schema_version: 2,
+        settings,
         function_id: function.def_id,
         analysis_stage: input.analysis_stage(),
         body_fingerprint: input.facts.body_fingerprint.clone(),

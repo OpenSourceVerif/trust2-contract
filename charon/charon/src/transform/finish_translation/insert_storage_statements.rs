@@ -223,7 +223,7 @@ impl Transform {
                         .count()
                         - entry_lives;
                     if let Some(info) = body_facts {
-                        crate::transform::borrowck::insert(info, BlockId::ZERO, 0, added_lives);
+                        crate::transform::borrowck::prepend_entry_prologue(info, added_lives);
                         for (id, len) in before {
                             let shifted = len + if id == BlockId::ZERO { added_lives } else { 0 };
                             crate::transform::borrowck::insert(

@@ -667,6 +667,7 @@ impl<'tcx, 'ctx> ItemTransCtx<'tcx, 'ctx> {
                     );
                 }
                 hax::FullDefKind::Closure { args, .. } => {
+                    let capture_start = generics.regions.len();
                     let upvar_regions = if self.item_src.def_id() == &args.item.def_id {
                         assert!(self.outermost_binder().closure_upvar_tys.is_some());
                         self.outermost_binder().closure_upvar_regions.len()
@@ -705,13 +706,22 @@ impl<'tcx, 'ctx> ItemTransCtx<'tcx, 'ctx> {
                     // common.
                     if self.item_src.def_id() == &args.item.def_id {
                         let depth = self.binding_levels.depth();
-                        for (a, b) in generics.regions.iter_mut().zip(
-                            self.outermost_binder()
-                                .params
-                                .identity_args_at_depth(depth)
-                                .regions,
-                        ) {
-                            *a = b;
+                        // Captured values in the checked body have rustc inference
+                        // regions of their own. Preserve the fresh body slots so
+                        // borrowck can associate them with those compiler regions.
+                        let preserve_body_captures = matches!(kind, TransItemSourceKind::Type)
+                            && self.lifetime_freshener.is_some()
+                            && self.t_ctx.translated.options.export_borrowck;
+                        let captures = capture_start..capture_start + upvar_regions;
+                        for (index, (region, parameter)) in generics
+                            .regions
+                            .iter_mut()
+                            .zip(self.outermost_binder().params.identity_args_at_depth(depth).regions)
+                            .enumerate()
+                        {
+                            if !preserve_body_captures || !captures.contains(&index) {
+                                *region = parameter;
+                            }
                         }
                     }
                 }

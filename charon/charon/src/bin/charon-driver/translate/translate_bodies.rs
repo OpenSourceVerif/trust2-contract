@@ -32,6 +32,8 @@ pub(crate) struct BodyTransCtx<'tcx, 'tctx, 'ictx> {
     pub i_ctx: &'ictx mut ItemTransCtx<'tcx, 'tctx>,
     /// List of body locals.
     pub local_decls: &'ictx rustc_index::IndexVec<mir::Local, mir::LocalDecl<'tcx>>,
+    /// Original blocks, including the unwind paths of diverging calls.
+    mir_blocks: &'ictx mir::BasicBlocks<'tcx>,
 
     /// What kind of drops we get in this body.
     pub drop_kind: DropKind,
@@ -62,6 +64,7 @@ impl<'tcx, 'tctx, 'ictx> BodyTransCtx<'tcx, 'tctx, 'ictx> {
         BodyTransCtx {
             i_ctx,
             local_decls: &body.local_decls,
+            mir_blocks: &body.basic_blocks,
             drop_kind,
             locals: Default::default(),
             locals_map: Default::default(),
@@ -155,7 +158,7 @@ impl<'tcx> ItemTransCtx<'tcx, '_> {
     ) -> Result<Body, Error> {
         // Retrieve the body
         if let Some(body) = self.get_mir(def.this(), span)? {
-            Ok(self.translate_body(span, body, &def.source_text))
+            Ok(self.translate_body(span, body.body, &def.source_text, body.borrowck_owner))
         } else if let Some(value) = self.evaluate_const_def(def) {
             // For globals without MIR, generate a body by evaluating the global.
             // TODO: we lost the MIR of some consts on a rustc update. A trait assoc const
@@ -181,6 +184,7 @@ impl<'tcx> ItemTransCtx<'tcx, '_> {
         span: Span,
         body: mir::Body<'tcx>,
         source_text: &Option<String>,
+        borrowck_owner: Option<rustc_hir::def_id::LocalDefId>,
     ) -> Body {
         let drop_kind = match body.phase {
             mir::MirPhase::Built | mir::MirPhase::Analysis(..) => DropKind::Conditional,
@@ -192,7 +196,7 @@ impl<'tcx> ItemTransCtx<'tcx, '_> {
         let res = panic::catch_unwind(move || {
             let body = Rc::new({ body }.0);
             let ctx = BodyTransCtx::new(*ctx, &body, drop_kind);
-            ctx.translate_body(&body, source_text)
+            ctx.translate_body(&body, source_text, borrowck_owner)
         });
         match res {
             Ok(Ok(body)) => body,
@@ -657,6 +661,7 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
         mut self,
         mir_body: &mir::Body<'tcx>,
         source_text: &Option<String>,
+        borrowck_owner: Option<rustc_hir::def_id::LocalDefId>,
     ) -> Result<Body, Error> {
         // Compute the span information
         let span = self.translate_span(&mir_body.span);
@@ -699,26 +704,24 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
             body: self.blocks.make_contiguous(),
             comments,
         };
-        let is_spec_body = mir_body
-            .source
-            .def_id()
-            .as_local()
-            .is_some_and(|local| self.i_ctx.t_ctx.spec_mir_bodies.contains_key(&local));
-        if self.i_ctx.t_ctx.translated.options.export_borrowck
-            && !is_spec_body
-            && mir_body.source.promoted.is_none()
-            && !self.i_ctx.monomorphize()
-            && let Some(ItemId::Fun(function)) = self.i_ctx.item_id
-            && let Some(local) = mir_body.source.def_id().as_local()
-            && crate::borrowck::has_nll_body(self.i_ctx.t_ctx.tcx, local)
-            && let Some(facts) = self.i_ctx.t_ctx.borrowck_bodies.get(&local)
-        {
+        if let Some(local) = borrowck_owner {
+            let function = match self.i_ctx.item_id {
+                Some(ItemId::Fun(id)) => id,
+                _ => unreachable!(),
+            };
+            let facts = self
+                .i_ctx
+                .t_ctx
+                .borrowck_bodies
+                .get(&local)
+                .expect("matching captured MIR");
             let info = crate::borrowck::adapt(
                 self.i_ctx.t_ctx.tcx,
                 facts,
                 function,
                 &self.locals_map,
                 &self.borrowck_anchors,
+                self.i_ctx.t_ctx.translated.options.export_polonius,
                 &mut body,
             );
             self.i_ctx
@@ -1029,14 +1032,13 @@ impl<'tcx> BlockTransCtx<'tcx, '_, '_, '_> {
                         from_end: false,
                     }
                 }
-                &ConstantIndex {
-                    offset, from_end, ..
-                } => {
+                &ConstantIndex { offset, min_length, from_end } => {
                     let offset = Operand::Const(Box::new(
                         ScalarValue::mk_usize(ptr_size, offset).to_constant(),
                     ));
-                    ProjectionElem::Index {
+                    ProjectionElem::ConstantIndex {
                         offset: Box::new(offset),
+                        min_length,
                         from_end,
                     }
                 }
@@ -1710,16 +1712,26 @@ impl<'tcx> BlockTransCtx<'tcx, '_, '_, '_> {
                     .is_some_and(|lang_it| panic_lang_items.iter().contains(&lang_it.as_str()))
                     || panic_names.iter().any(|panic| name.equals_ref_name(panic))
                 {
-                    // If the call is `panic!`, then the target is `None`.
-                    // I don't know in which other cases it can be `None`.
                     assert!(target.is_none());
-                    // We ignore the arguments
-                    // TODO: shouldn't we do something with the unwind edge?
-                    return Ok(TerminatorKind::Abort(AbortKind::Panic(Some(name))));
-                } else {
-                    let fn_ptr = self.translate_fn_ptr(span, item, TransItemSourceKind::Fun)?;
-                    FnOperand::Regular(fn_ptr)
+                    // The literal-panic shorthand has neither operands nor an
+                    // unwind target. Keep a full diverging call when either
+                    // erasure would lose an effect in the borrowck export.
+                    let erase_unwind = match unwind {
+                        mir::UnwindAction::Continue => true,
+                        mir::UnwindAction::Cleanup(block) => {
+                            let cleanup = &self.mir_blocks[*block];
+                            cleanup.statements.is_empty()
+                                && matches!(cleanup.terminator().kind, mir::TerminatorKind::UnwindResume)
+                        }
+                        _ => false,
+                    };
+                    let literal_args = args.iter().all(|arg| matches!(arg.node, mir::Operand::Constant(_)));
+                    if !self.t_ctx.translated.options.export_borrowck || (literal_args && erase_unwind) {
+                        return Ok(TerminatorKind::Abort(AbortKind::Panic(Some(name))));
+                    }
                 }
+                let fn_ptr = self.translate_fn_ptr(span, item, TransItemSourceKind::Fun)?;
+                FnOperand::Regular(fn_ptr)
             }
             _ => {
                 // Call to a function pointer.

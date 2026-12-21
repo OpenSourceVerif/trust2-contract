@@ -439,6 +439,22 @@ where
     return
 }
 
+// Full name: alloc::boxed::box_new_uninit::{promoted_const}
+fn {promoted_const}() -> &'_ Global
+{
+    let _0: &'0 Global; // return
+    let _1: Global; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = Global {  }
+    _0 = &_1
+    return
+}
+
+// Full name: alloc::boxed::box_new_uninit::{promoted_const}
+const {promoted_const}: &'_ Global = {promoted_const}()
+
 // Full name: alloc::boxed::box_new_uninit
 fn box_new_uninit(layout: Layout) -> *mut u8
 {
@@ -452,21 +468,12 @@ fn box_new_uninit(layout: Layout) -> *mut u8
     let _7: !; // anonymous local
     let _8: Layout; // anonymous local
     let _9: &'2 Global; // anonymous local
-    let _10: &'3 Global; // anonymous local
-    let _11: &'6 Global; // anonymous local
-    let _12: Global; // anonymous local
 
-    storage_live(_10)
-    storage_live(_11)
-    storage_live(_12)
-    _12 = Global {  }
-    _11 = &_12
-    _10 = move _11
     storage_live(_0)
     storage_live(_9)
     storage_live(_2)
     storage_live(_3)
-    _9 = move _10
+    _9 = copy {promoted_const}
     _3 = &(*_9)
     storage_live(_4)
     _4 = copy layout
@@ -495,9 +502,6 @@ fn box_new_uninit(layout: Layout) -> *mut u8
             storage_dead(_8)
             storage_dead(_7)
             storage_dead(layout)
-            storage_dead(_12)
-            storage_dead(_11)
-            storage_dead(_10)
             undefined_behavior
         },
     }
@@ -518,9 +522,6 @@ fn box_new_uninit(layout: Layout) -> *mut u8
     storage_dead(_8)
     storage_dead(_7)
     storage_dead(layout)
-    storage_dead(_12)
-    storage_dead(_11)
-    storage_dead(_10)
     return
 }
 

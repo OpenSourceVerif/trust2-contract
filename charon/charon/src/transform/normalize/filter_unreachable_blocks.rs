@@ -38,6 +38,7 @@ impl UllbcPass for Transform {
             *bid = *bid_map.get(bid).unwrap();
         });
         if let Some(info) = facts.as_mut() {
+            crate::transform::borrowck::remap_edge_checkpoints(info, |id| bid_map.get(&id).copied());
             crate::transform::borrowck::remap(info, |mut p| {
                 p.block = bid_map.get(&p.block).copied()?;
                 Some(p)

@@ -12,13 +12,18 @@ function edgePalette(kind: PcgEdgeKind): { stroke: string; marker: string; dashe
       return { stroke: "#d97706", marker: "url(#pcg-arrow-borrow)", dashed: false };
     case "borrow_shared":
       return { stroke: "#0284c7", marker: "url(#pcg-arrow-shared)", dashed: false };
+    case "raw_deref":
+    case "delegation":
     case "deref":
       return { stroke: "#15803d", marker: "url(#pcg-arrow-deref)", dashed: false };
+    case "projection_expansion":
+    case "loop_abstraction":
     case "borrow_flow":
     case "call_abstraction":
       return { stroke: "#7c3aed", marker: "url(#pcg-arrow-flow)", dashed: false };
     case "alias":
       return { stroke: "#94a3b8", marker: "url(#pcg-arrow-muted)", dashed: true };
+    case "borrow_expansion":
     case "field":
       return { stroke: "#475569", marker: "url(#pcg-arrow-field)", dashed: false };
   }
@@ -30,7 +35,10 @@ function nodePalette(node: PcgNodeView): {
   ink: string;
   dashed: boolean;
 } {
-  if (node.kind === "lifetime_proj" || node.kind === "caller_proj") {
+  if (node.kind === "call") {
+    return { fill: "#f5f3ff", stroke: "#7c3aed", ink: "#5b21b6", dashed: false };
+  }
+  if (node.kind.endsWith("_proj")) {
     return {
       fill: "#eff6ff",
       stroke: "#2563eb",
@@ -166,8 +174,7 @@ export default function PcgGraphCanvas({ graph }: PcgGraphCanvasProps) {
 
         {layout.nodes.map((pn) => {
           const pal = nodePalette(pn.node);
-          const isOctagon =
-            pn.node.kind === "lifetime_proj" || pn.node.kind === "caller_proj";
+          const isOctagon = pn.node.kind.endsWith("_proj");
           return (
             <g
               key={pn.node.id}

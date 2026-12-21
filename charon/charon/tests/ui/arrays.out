@@ -1315,6 +1315,23 @@ pub fn const_array() -> [u32; 2usize]
     return
 }
 
+// Full name: test_crate::const_slice::{promoted_const}
+fn {promoted_const}() -> &'_ [u32; 2usize]
+{
+    let _0: &'0 [u32; 2usize]; // return
+    let _1: [u32; 2usize]; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = @ArrayRepeat<u32, 2usize>(const 0u32)
+    ↳⚡ undefined_behavior
+    _0 = &_1
+    return
+}
+
+// Full name: test_crate::const_slice::{promoted_const}
+const {promoted_const}: &'_ [u32; 2usize] = {promoted_const}()
+
 // Full name: test_crate::const_slice
 pub fn const_slice()
 {
@@ -1323,42 +1340,23 @@ pub fn const_slice()
     let _2: &'3 [u32; 2usize]; // anonymous local
     let _3: &'4 [u32; 2usize]; // anonymous local
     let _4: &'5 [u32; 2usize]; // anonymous local
-    let _5: &'6 [u32; 2usize]; // anonymous local
-    let _6: &'8 [u32; 2usize]; // anonymous local
-    let _7: [u32; 2usize]; // anonymous local
 
-    storage_live(_5)
-    storage_live(_6)
-    storage_live(_7)
-    _7 = @ArrayRepeat<u32, 2usize>(const 0u32)
-    ↳⚡ storage_dead(_7)
-        storage_dead(_6)
-        storage_dead(_5)
-        undefined_behavior
-    _6 = &_7
-    _5 = move _6
     storage_live(_0)
     storage_live(_4)
     _0 = ()
     storage_live(_1)
     storage_live(_2)
     storage_live(_3)
-    _4 = move _5
+    _4 = copy {promoted_const}
     _3 = &(*_4)
     _2 = &(*_3)
     _1 = @ArrayToSliceShared<'_, u32, 2usize>(move _2)
-    ↳⚡ storage_dead(_7)
-        storage_dead(_6)
-        storage_dead(_5)
-        undefined_behavior
+    ↳⚡ undefined_behavior
     storage_dead(_2)
     storage_dead(_3)
     storage_dead(_1)
     _0 = ()
     storage_dead(_4)
-    storage_dead(_7)
-    storage_dead(_6)
-    storage_dead(_5)
     return
 }
 

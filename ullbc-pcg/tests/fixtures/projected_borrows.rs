@@ -3,6 +3,17 @@ pub struct Pair {
     pub y: i32,
 }
 
+pub fn field_join(mut p: Pair, left: bool) -> Pair {
+    let v = if left {
+        p.x = 7;
+        1
+    } else {
+        2
+    };
+    p.y = v;
+    p
+}
+
 pub fn change(mut p: Pair) -> Pair {
     let r = &mut p.x;
     *r = 7;
@@ -66,6 +77,11 @@ pub fn shared_field(p: Pair) -> i32 {
     *r + *s
 }
 
+pub fn shared_field_reborrow(p: &Pair) -> i32 {
+    let r = &p.x;
+    *r
+}
+
 pub fn loop_borrow(mut p: Pair, mut n: u32) -> Pair {
     let mut r = &mut p.x;
     while n > 0 {
@@ -96,3 +112,59 @@ pub fn call_ref(p: Pair) -> i32 {
     let r = identity_shared(&p.x);
     *r
 }
+
+pub struct Counter(i32);
+impl Counter {
+    fn read(&self) -> i32 { self.0 }
+    fn write(&mut self, v: i32) { self.0 = v; }
+}
+pub fn two_phase_call(mut n: Counter) {
+    n.write(n.read());
+}
+
+pub struct Buffer<'a>(&'a mut [u8]);
+
+impl Buffer<'_> {
+    fn set_first(&mut self, value: u8) {
+        self.0[0] = value;
+    }
+
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+}
+
+pub struct BufferHandle<'a, 'b> {
+    buffer: &'a mut Buffer<'b>,
+}
+
+pub fn two_phase_through_field(handle: BufferHandle<'_, '_>) -> usize {
+    handle.buffer.set_first(7);
+    handle.buffer.len()
+}
+
+fn choose_ref<'a, T>(left: bool, a: &'a mut T, b: &'a mut T) -> &'a mut T {
+    if left { a } else { b }
+}
+pub fn call_choose(left: bool) -> (i32, i32) {
+    let mut a = 1;
+    let mut b = 2;
+    *choose_ref(left, &mut a, &mut b) = 3;
+    (a, b)
+}
+
+
+fn first_shared<'a>(a: &'a i32, _: &i32) -> &'a i32 { a }
+pub fn erased_reference_read() {
+    let a = 1;
+    let b = 2;
+    let c = &a;
+    let d = &b;
+    let _unused = first_shared(c, d);
+}
+
+fn shorten<'a: 'b, 'b: 'c, 'c>(x: &'a i32) -> &'c i32 { x }
+fn independent<'a: 'b, 'b>(_: &'b i32) -> &'a i32 { &11 }
+
+pub fn transitive_call(x: &i32) -> i32 { *shorten(x) }
+pub fn independent_call(x: &i32) -> i32 { *independent(x) }

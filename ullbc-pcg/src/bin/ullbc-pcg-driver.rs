@@ -20,10 +20,11 @@ fn transform(options: &CliOpts, ctx: &mut TransformCtx) -> Result<(), CharonFail
     let name = env::var("ULLBC_PCG_FUNCTION")
         .ok()
         .filter(|n| !n.is_empty());
+    let settings = ullbc_pcg::SolverSettings::from_environment().map_err(CharonFailure::Analysis)?;
     let krate = &ctx.translated;
     let function = ullbc_pcg::select_function(krate, name.as_deref())
         .map_err(|e| CharonFailure::Analysis(e.to_string()))?;
-    let result = ullbc_pcg::analyze_function(krate, function)
+    let result = ullbc_pcg::analyze_function_with_settings(krate, function, settings)
         .map_err(|e| CharonFailure::Analysis(e.to_string()))?;
     ullbc_pcg::export::write_analysis(krate, &result, &output)
         .map_err(|e| CharonFailure::Analysis(e.to_string()))?;
