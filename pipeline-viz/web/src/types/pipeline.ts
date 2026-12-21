@@ -318,6 +318,9 @@ export type PcgNodeKind =
   | "deref_place"
   | "lifetime_proj"
   | "caller_proj"
+  | "constant_proj"
+  | "string_proj"
+  | "call"
   | "prev_ref";
 
 export interface PcgNodeView {
@@ -336,6 +339,11 @@ export type PcgEdgeKind =
   | "deref"
   | "borrow_flow"
   | "call_abstraction"
+  | "borrow_expansion"
+  | "projection_expansion"
+  | "delegation"
+  | "raw_deref"
+  | "loop_abstraction"
   | "alias";
 
 export interface PcgEdgeView {

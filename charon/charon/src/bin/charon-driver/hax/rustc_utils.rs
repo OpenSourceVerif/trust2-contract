@@ -369,7 +369,11 @@ pub fn assoc_tys_for_trait<'tcx>(
             .iter_instantiated(tcx, tref.args)
         {
             if let Some(pred) = clause.as_trait_clause() {
-                let tref = erase_and_norm(tcx, typing_env, pred.map(|b| b.skip_binder().trait_ref));
+                // Instantiate only the supertrait clause's own bound regions. The parent
+                // arguments can include a dyn object's associated-type lifetimes.
+                let pred = normalize(tcx, typing_env, pred);
+                let tref =
+                    tcx.instantiate_bound_regions_with_erased(pred.map_bound(|p| p.trait_ref));
                 gather_assoc_tys(tcx, typing_env, assoc_tys, tref);
             }
         }

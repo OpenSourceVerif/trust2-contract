@@ -20,8 +20,6 @@ fn core::slice::index::slice_index_fail::do_panic::runtime(start: usize, len: us
     let _15: &'23 [Argument<'24>; 2usize]; // anonymous local
     let _16: &'25 usize; // anonymous local
     let _17: &'26 usize; // anonymous local
-    let _18: [u8; 57usize]; // anonymous local
-    let _19: &'36 [u8; 57usize]; // anonymous local
 
     storage_live(_0)
     storage_live(_16)
@@ -69,11 +67,7 @@ fn core::slice::index::slice_index_fail::do_panic::runtime(start: usize, len: us
     storage_dead(_8)
     storage_live(_12)
     storage_live(_13)
-    storage_live(_18)
-    _18 = [const 18u8, const 114u8, const 97u8, const 110u8, const 103u8, const 101u8, const 32u8, const 115u8, const 116u8, const 97u8, const 114u8, const 116u8, const 32u8, const 105u8, const 110u8, const 100u8, const 101u8, const 120u8, const 32u8, const 192u8, const 34u8, const 32u8, const 111u8, const 117u8, const 116u8, const 32u8, const 111u8, const 102u8, const 32u8, const 114u8, const 97u8, const 110u8, const 103u8, const 101u8, const 32u8, const 102u8, const 111u8, const 114u8, const 32u8, const 115u8, const 108u8, const 105u8, const 99u8, const 101u8, const 32u8, const 111u8, const 102u8, const 32u8, const 108u8, const 101u8, const 110u8, const 103u8, const 116u8, const 104u8, const 32u8, const 192u8, const 0u8]
-    storage_live(_19)
-    _19 = &_18
-    _13 = move _19
+    _13 = const [18, 114, 97, 110, 103, 101, 32, 115, 116, 97, 114, 116, 32, 105, 110, 100, 101, 120, 32, 192, 34, 32, 111, 117, 116, 32, 111, 102, 32, 114, 97, 110, 103, 101, 32, 102, 111, 114, 32, 115, 108, 105, 99, 101, 32, 111, 102, 32, 108, 101, 110, 103, 116, 104, 32, 192, 0]
     _12 = &(*_13)
     storage_live(_14)
     storage_live(_15)
@@ -99,8 +93,6 @@ fn core::slice::index::slice_index_fail::do_panic::runtime(start: usize, len: us
     storage_dead(_3)
     storage_dead(len)
     storage_dead(start)
-    storage_dead(_19)
-    storage_dead(_18)
     panic(core::panicking::panic_fmt)
 }
 
@@ -124,8 +116,6 @@ fn core::slice::index::slice_index_fail::do_panic#1::runtime(end: usize, len: us
     let _15: &'23 [Argument<'24>; 2usize]; // anonymous local
     let _16: &'25 usize; // anonymous local
     let _17: &'26 usize; // anonymous local
-    let _18: [u8; 55usize]; // anonymous local
-    let _19: &'36 [u8; 55usize]; // anonymous local
 
     storage_live(_0)
     storage_live(_16)
@@ -173,11 +163,7 @@ fn core::slice::index::slice_index_fail::do_panic#1::runtime(end: usize, len: us
     storage_dead(_8)
     storage_live(_12)
     storage_live(_13)
-    storage_live(_18)
-    _18 = [const 16u8, const 114u8, const 97u8, const 110u8, const 103u8, const 101u8, const 32u8, const 101u8, const 110u8, const 100u8, const 32u8, const 105u8, const 110u8, const 100u8, const 101u8, const 120u8, const 32u8, const 192u8, const 34u8, const 32u8, const 111u8, const 117u8, const 116u8, const 32u8, const 111u8, const 102u8, const 32u8, const 114u8, const 97u8, const 110u8, const 103u8, const 101u8, const 32u8, const 102u8, const 111u8, const 114u8, const 32u8, const 115u8, const 108u8, const 105u8, const 99u8, const 101u8, const 32u8, const 111u8, const 102u8, const 32u8, const 108u8, const 101u8, const 110u8, const 103u8, const 116u8, const 104u8, const 32u8, const 192u8, const 0u8]
-    storage_live(_19)
-    _19 = &_18
-    _13 = move _19
+    _13 = const [16, 114, 97, 110, 103, 101, 32, 101, 110, 100, 32, 105, 110, 100, 101, 120, 32, 192, 34, 32, 111, 117, 116, 32, 111, 102, 32, 114, 97, 110, 103, 101, 32, 102, 111, 114, 32, 115, 108, 105, 99, 101, 32, 111, 102, 32, 108, 101, 110, 103, 116, 104, 32, 192, 0]
     _12 = &(*_13)
     storage_live(_14)
     storage_live(_15)
@@ -203,8 +189,6 @@ fn core::slice::index::slice_index_fail::do_panic#1::runtime(end: usize, len: us
     storage_dead(_3)
     storage_dead(len)
     storage_dead(end)
-    storage_dead(_19)
-    storage_dead(_18)
     panic(core::panicking::panic_fmt)
 }
 
@@ -228,8 +212,6 @@ fn core::slice::index::slice_index_fail::do_panic#2::runtime(start: usize, end: 
     let _15: &'23 [Argument<'24>; 2usize]; // anonymous local
     let _16: &'25 usize; // anonymous local
     let _17: &'26 usize; // anonymous local
-    let _18: [u8; 40usize]; // anonymous local
-    let _19: &'36 [u8; 40usize]; // anonymous local
 
     storage_live(_0)
     storage_live(_16)
@@ -277,11 +259,7 @@ fn core::slice::index::slice_index_fail::do_panic#2::runtime(start: usize, end: 
     storage_dead(_8)
     storage_live(_12)
     storage_live(_13)
-    storage_live(_18)
-    _18 = [const 22u8, const 115u8, const 108u8, const 105u8, const 99u8, const 101u8, const 32u8, const 105u8, const 110u8, const 100u8, const 101u8, const 120u8, const 32u8, const 115u8, const 116u8, const 97u8, const 114u8, const 116u8, const 115u8, const 32u8, const 97u8, const 116u8, const 32u8, const 192u8, const 13u8, const 32u8, const 98u8, const 117u8, const 116u8, const 32u8, const 101u8, const 110u8, const 100u8, const 115u8, const 32u8, const 97u8, const 116u8, const 32u8, const 192u8, const 0u8]
-    storage_live(_19)
-    _19 = &_18
-    _13 = move _19
+    _13 = const [22, 115, 108, 105, 99, 101, 32, 105, 110, 100, 101, 120, 32, 115, 116, 97, 114, 116, 115, 32, 97, 116, 32, 192, 13, 32, 98, 117, 116, 32, 101, 110, 100, 115, 32, 97, 116, 32, 192, 0]
     _12 = &(*_13)
     storage_live(_14)
     storage_live(_15)
@@ -307,8 +285,6 @@ fn core::slice::index::slice_index_fail::do_panic#2::runtime(start: usize, end: 
     storage_dead(_3)
     storage_dead(end)
     storage_dead(start)
-    storage_dead(_19)
-    storage_dead(_18)
     panic(core::panicking::panic_fmt)
 }
 
@@ -332,8 +308,6 @@ fn core::slice::index::slice_index_fail::do_panic#3::runtime(end: usize, len: us
     let _15: &'23 [Argument<'24>; 2usize]; // anonymous local
     let _16: &'25 usize; // anonymous local
     let _17: &'26 usize; // anonymous local
-    let _18: [u8; 55usize]; // anonymous local
-    let _19: &'36 [u8; 55usize]; // anonymous local
 
     storage_live(_0)
     storage_live(_16)
@@ -381,11 +355,7 @@ fn core::slice::index::slice_index_fail::do_panic#3::runtime(end: usize, len: us
     storage_dead(_8)
     storage_live(_12)
     storage_live(_13)
-    storage_live(_18)
-    _18 = [const 16u8, const 114u8, const 97u8, const 110u8, const 103u8, const 101u8, const 32u8, const 101u8, const 110u8, const 100u8, const 32u8, const 105u8, const 110u8, const 100u8, const 101u8, const 120u8, const 32u8, const 192u8, const 34u8, const 32u8, const 111u8, const 117u8, const 116u8, const 32u8, const 111u8, const 102u8, const 32u8, const 114u8, const 97u8, const 110u8, const 103u8, const 101u8, const 32u8, const 102u8, const 111u8, const 114u8, const 32u8, const 115u8, const 108u8, const 105u8, const 99u8, const 101u8, const 32u8, const 111u8, const 102u8, const 32u8, const 108u8, const 101u8, const 110u8, const 103u8, const 116u8, const 104u8, const 32u8, const 192u8, const 0u8]
-    storage_live(_19)
-    _19 = &_18
-    _13 = move _19
+    _13 = const [16, 114, 97, 110, 103, 101, 32, 101, 110, 100, 32, 105, 110, 100, 101, 120, 32, 192, 34, 32, 111, 117, 116, 32, 111, 102, 32, 114, 97, 110, 103, 101, 32, 102, 111, 114, 32, 115, 108, 105, 99, 101, 32, 111, 102, 32, 108, 101, 110, 103, 116, 104, 32, 192, 0]
     _12 = &(*_13)
     storage_live(_14)
     storage_live(_15)
@@ -411,8 +381,6 @@ fn core::slice::index::slice_index_fail::do_panic#3::runtime(end: usize, len: us
     storage_dead(_3)
     storage_dead(len)
     storage_dead(end)
-    storage_dead(_19)
-    storage_dead(_18)
     panic(core::panicking::panic_fmt)
 }
 

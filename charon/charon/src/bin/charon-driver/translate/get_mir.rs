@@ -4,6 +4,7 @@ use std::panic;
 
 use crate::hax;
 use crate::hax::UnderOwnerState;
+use rustc_hir::def_id::LocalDefId;
 use rustc_middle::mir;
 use rustc_middle::ty;
 
@@ -12,12 +13,18 @@ use charon_lib::options::MirLevel;
 
 use super::translate_ctx::ItemTransCtx;
 
+pub(crate) struct LoadedMir<'tcx> {
+    pub body: mir::Body<'tcx>,
+    /// Present only for the exact body copied from rustc's borrowck consumer.
+    pub borrowck_owner: Option<LocalDefId>,
+}
+
 impl<'tcx> ItemTransCtx<'tcx, '_> {
     pub fn get_mir(
         &mut self,
         item_ref: &hax::ItemRef,
         span: Span,
-    ) -> Result<Option<mir::Body<'tcx>>, Error> {
+    ) -> Result<Option<LoadedMir<'tcx>>, Error> {
         // Stopgap measure because there are still many panics in charon and hax.
         let mut this = panic::AssertUnwindSafe(&mut *self);
         let res = panic::catch_unwind(move || this.get_mir_inner(item_ref));
@@ -31,7 +38,7 @@ impl<'tcx> ItemTransCtx<'tcx, '_> {
         }
     }
 
-    fn get_mir_inner(&mut self, item_ref: &hax::ItemRef) -> Result<Option<mir::Body<'tcx>>, Error> {
+    fn get_mir_inner(&mut self, item_ref: &hax::ItemRef) -> Result<Option<LoadedMir<'tcx>>, Error> {
         let tcx = self.t_ctx.tcx;
         if let Some(local) = item_ref
             .def_id
@@ -40,16 +47,29 @@ impl<'tcx> ItemTransCtx<'tcx, '_> {
             && let Some(&body) = self.t_ctx.spec_mir_bodies.get(&local)
         {
             let s = self.hax_state_with_id();
-            return Ok(Some(if self.monomorphize() {
-                let typing_env = s.typing_env();
-                let args = item_ref.rustc_args(s);
-                hax::substitute(tcx, typing_env, Some(args), body.clone())
-            } else {
-                body.clone()
+            return Ok(Some(LoadedMir {
+                borrowck_owner: None,
+                body: if self.monomorphize() {
+                    let typing_env = s.typing_env();
+                    let args = item_ref.rustc_args(s);
+                    hax::substitute(tcx, typing_env, Some(args), body.clone())
+                } else {
+                    body.clone()
+                },
             }));
         }
         let mir_level = self.t_ctx.options.mir_level;
-        if self.t_ctx.translated.options.export_borrowck {
+        // Externals, promoted constants and synthetic shims may still be needed to
+        // translate this crate. They are not the body captured for a local function.
+        if self.t_ctx.translated.options.export_borrowck
+            && let Some(local) = item_ref
+                .def_id
+                .as_real_def_id()
+                .and_then(|id| id.as_local())
+            && matches!(self.item_id, Some(ItemId::Fun(_)))
+            && !self.monomorphize()
+            && crate::borrowck::has_nll_body(tcx, local)
+        {
             let span = Span::dummy();
             error_assert!(
                 self,
@@ -57,49 +77,39 @@ impl<'tcx> ItemTransCtx<'tcx, '_> {
                 mir_level == MirLevel::Promoted,
                 "--export-borrowck requires --mir promoted"
             );
-            if matches!(self.item_id, Some(ItemId::Fun(_)))
-                && !self.monomorphize()
-                && let Some(local) = item_ref
-                    .def_id
-                    .as_real_def_id()
-                    .and_then(|id| id.as_local())
-                && crate::borrowck::has_nll_body(tcx, local)
-            {
-                let root = tcx.typeck_root_def_id(local.to_def_id()).expect_local();
-                if !self.t_ctx.borrowck_bodies.contains_key(&local) {
-                    error_assert!(
+            let root = tcx.typeck_root_def_id(local.to_def_id()).expect_local();
+            if !self.t_ctx.borrowck_bodies.contains_key(&local) {
+                match crate::borrowck::capture_promoted_facts(tcx, root) {
+                    Ok(bodies) => self.t_ctx.borrowck_bodies.extend(bodies),
+                    Err(stolen) => raise_error!(
                         self,
                         span,
-                        !tcx.mir_promoted(root).0.is_stolen(),
-                        "borrowck MIR was already stolen; refusing an optimized-MIR fallback"
-                    );
-                    self.t_ctx.borrowck_bodies.extend(
-                        rustc_borrowck::consumers::get_bodies_with_borrowck_facts(
-                            tcx,
-                            root,
-                            rustc_borrowck::consumers::ConsumerOptions::PoloniusInputFacts,
-                        ),
-                    );
+                        "promoted borrowck MIR for {} was already stolen",
+                        tcx.def_path_str(stolen)
+                    ),
                 }
-                let Some(facts) = self.t_ctx.borrowck_bodies.get(&local) else {
-                    raise_error!(self, span, "rustc returned no borrowck body");
-                };
-                return Ok(Some(crate::borrowck::erase_regions(
-                    tcx,
-                    facts.body.clone(),
-                )));
             }
+            let Some(facts) = self.t_ctx.borrowck_bodies.get(&local) else {
+                raise_error!(self, span, "rustc returned no borrowck body");
+            };
+            return Ok(Some(LoadedMir {
+                body: crate::borrowck::erase_regions(tcx, facts.body.clone()),
+                borrowck_owner: Some(local),
+            }));
         }
         let def_id = &item_ref.def_id;
         Ok(match get_mir_for_def_id_and_level(tcx, def_id, mir_level) {
             Some(body) => {
                 let s = self.hax_state_with_id();
-                Some(if self.monomorphize() {
-                    let typing_env = s.typing_env();
-                    let args = item_ref.rustc_args(s);
-                    hax::substitute(tcx, typing_env, Some(args), body)
-                } else {
-                    body
+                Some(LoadedMir {
+                    borrowck_owner: None,
+                    body: if self.monomorphize() {
+                        let typing_env = s.typing_env();
+                        let args = item_ref.rustc_args(s);
+                        hax::substitute(tcx, typing_env, Some(args), body)
+                    } else {
+                        body
+                    },
                 })
             }
             None => None,

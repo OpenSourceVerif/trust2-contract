@@ -7,6 +7,7 @@ use syn::{
 
 use std::sync::LazyLock;
 
+pub(super) mod lemma;
 mod parse;
 
 macro_rules! parse_macro_input {

@@ -292,3 +292,74 @@ fn package_traces_are_fresh_across_runner_restarts() {
         );
     }
 }
+
+#[test]
+fn coupled_call_keeps_both_inputs_in_one_dependency() {
+    let runner = PipelineRunner::new(workspace_root()).unwrap();
+    let run = runner
+        .execute(&CompileTarget::InlineSource {
+            code: r#"
+                fn choose<'a>(left: bool, a: &'a mut i32, b: &'a mut i32) -> &'a mut i32 {
+                    if left { a } else { b }
+                }
+                pub fn write(left: bool) -> (i32, i32) {
+                    let mut a = 1;
+                    let mut b = 2;
+                    *choose(left, &mut a, &mut b) = 3;
+                    (a, b)
+                }
+            "#
+            .into(),
+        })
+        .unwrap();
+    let StageOutcome::Ready { data, .. } = &run.pcg else {
+        panic!("PCG stage failed: {:?}", run.pcg);
+    };
+    let write = data
+        .functions
+        .iter()
+        .find_map(|function| match function {
+            PcgFunctionOutcome::Analyzed {
+                short_name, data, ..
+            } if short_name.as_ref() == "write" => Some(data),
+            _ => None,
+        })
+        .expect("write must be analyzed");
+    let (graph, call) = write
+        .points
+        .iter()
+        .flat_map(|point| &point.phases)
+        .filter(|phase| phase.phase == "post_main")
+        .find_map(|phase| {
+            phase
+                .after
+                .nodes
+                .iter()
+                .find(|node| node.kind == "call")
+                .map(|node| (&phase.after, node))
+        })
+        .expect("missing coupled call");
+    let ids: std::collections::BTreeSet<_> = graph.nodes.iter().map(|node| &node.id).collect();
+    assert_eq!(ids.len(), graph.nodes.len());
+    assert!(
+        graph
+            .edges
+            .iter()
+            .all(|edge| ids.contains(&edge.from) && ids.contains(&edge.to))
+    );
+    let inputs: std::collections::BTreeSet<_> = graph
+        .edges
+        .iter()
+        .filter(|edge| edge.kind == "call_abstraction" && edge.to == call.id)
+        .map(|edge| &edge.from)
+        .collect();
+    assert_eq!(inputs.len(), 2);
+    assert_eq!(
+        graph
+            .edges
+            .iter()
+            .filter(|edge| edge.kind == "call_abstraction" && edge.from == call.id)
+            .count(),
+        1
+    );
+}
