@@ -1,6 +1,6 @@
 {
   "Specification": {
-    "definition": "FunctionContract | TypeInvariant | ContractStatement",
+    "definition": "FunctionContract | TypeInvariant | ContractStatement | ExternalSpec",
     "chapter": "specifications.md"
   },
   "FunctionContract": {
@@ -77,6 +77,14 @@
   },
   "Trusted": {
     "definition": "\"#\" \"[\" \"trusted\" \"]\"",
+    "chapter": "function-contracts.md"
+  },
+  "ExternalSpec": {
+    "definition": "\"spec\" \"!\" \"{\" (Precondition | Postcondition) (Precondition | Postcondition)* \"pub\"? \"fn\" IDENTIFIER \"(\" SpecParameters? \")\" (\"->\" Type)? \"=\" Path \";\" \"}\"",
+    "chapter": "function-contracts.md"
+  },
+  "SpecParameters": {
+    "definition": "IDENTIFIER \":\" Type (\",\" IDENTIFIER \":\" Type)* \",\"?",
     "chapter": "function-contracts.md"
   }
 }

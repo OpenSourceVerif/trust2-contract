@@ -4,7 +4,7 @@
 
 函数契约规定调用函数时需要满足的条件，以及函数正常返回时保证的条件。
 
-{{#syntax FunctionContract Trusted}}
+{{#syntax FunctionContract Trusted ExternalSpec SpecParameters}}
 
 {{#rule contract.function.intro}}
 
@@ -89,3 +89,25 @@ trait Reader {
 这里需要能把条件保存到方法声明上，供后续处理实现和调用时使用。契约如何由实现沿用，以及是否允许加强保证，仍待明确。
 
 **特殊函数形式（前端）。** `#[precondition(x < 100)] const fn f(x: u32) -> u32 { x }` 的展开会调用非常量辅助函数；`#[postcondition(|r| r > 0)] async fn f() -> u32 { 1 }` 则在前端提取时遇到尚不支持的协程类型。要覆盖这些形式，需要分别适配常量上下文，以及异步函数完成后得到的返回值。
+
+## 为已有函数补写契约
+
+`spec!` 声明一个带契约的转发函数。声明用限定路径指定目标函数，参数按声明顺序传入。Rust 检查调用的类型。
+
+```rust,ignore
+use trust2_contract::prelude::*;
+
+spec! {
+    #[precondition(x >= 0)]
+    #[postcondition(|r| r == x)]
+    pub fn abs_nonnegative(x: i32) -> i32 = i32::abs;
+}
+
+#[precondition(x >= 0)]
+#[postcondition(|r| r == x)]
+pub fn use_abs(x: i32) -> i32 {
+    abs_nonnegative(x)
+}
+```
+
+契约只作用于新入口 `abs_nonnegative`。直接调用 `i32::abs` 不会使用这份契约。验证采用 `#[trusted]` 的签名限制和语义，调用方证明前置条件，目标函数的后置条件由声明者保证。
