@@ -40,3 +40,10 @@ pub fn upper_bound(x: i32, y: i32, z: i32) -> i32 {
     apply!(transitive(x, y, z));
     z
 }
+
+#[precondition(forall!(|i: i32| i != x || i >= 0))]
+#[postcondition(|r| r >= 0)]
+pub fn nonnegative_from_quantifier(x: i32) -> i32 {
+    instantiate!(|i: i32| i != x || i >= 0; x);
+    x
+}

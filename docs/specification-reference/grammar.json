@@ -24,7 +24,7 @@
     "chapter": "invariants.md"
   },
   "ContractStatement": {
-    "definition": "Assertion | Assumption | Apply",
+    "definition": "Assertion | Assumption | Apply | Instantiation",
     "chapter": "statements.md"
   },
   "Condition": {
@@ -94,5 +94,9 @@
   "ConditionList": {
     "definition": "Condition (\";\" Condition)* \";\"?",
     "chapter": "expressions.md"
+  },
+  "Instantiation": {
+    "definition": "\"instantiate\" \"!\" \"(\" QuantifierPredicate \";\" Expr \";\"? \")\" \";\"",
+    "chapter": "statements.md"
   }
 }

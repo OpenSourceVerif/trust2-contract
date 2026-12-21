@@ -18,6 +18,33 @@ pub fn conjoin(first: Expr, rest: impl ExactSizeIterator<Item = Expr>) -> Expr {
     }
 }
 
+pub struct Instantiation {
+    pub name: Ident,
+    pub ty: Type,
+    pub predicate: Expr,
+    pub witness: Expr,
+}
+
+impl Parse for Instantiation {
+    fn parse(input: ParseStream<'_>) -> Result<Self> {
+        input.parse::<Token![|]>()?;
+        let name = input.parse()?;
+        input.parse::<Token![:]>()?;
+        let ty = input.parse()?;
+        input.parse::<Token![|]>()?;
+        let predicate = input.parse()?;
+        input.parse::<Token![;]>()?;
+        let witness = input.parse()?;
+        input.parse::<Option<Token![;]>>()?;
+        Ok(Self {
+            name,
+            ty,
+            predicate,
+            witness,
+        })
+    }
+}
+
 pub enum EachDomain {
     Guard(Expr),
     Range {
