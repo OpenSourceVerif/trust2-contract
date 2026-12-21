@@ -68,6 +68,22 @@ pub trait Fn<Self, Args>
 // Full name: test_crate::foo::closure
 struct closure {}
 
+// Full name: test_crate::foo::{promoted_const}
+fn {promoted_const}() -> &'_ closure
+{
+    let _0: &'0 closure; // return
+    let _1: closure; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = closure {  }
+    _0 = &_1
+    return
+}
+
+// Full name: test_crate::foo::{promoted_const}
+const {promoted_const}: &'_ closure = {promoted_const}()
+
 // Full name: test_crate::foo
 pub fn foo() -> &'static closure
 {
@@ -75,30 +91,18 @@ pub fn foo() -> &'static closure
     let _1: &'2 closure; // anonymous local
     let _2: &'3 closure; // anonymous local
     let _3: &'4 closure; // anonymous local
-    let _4: &'5 closure; // anonymous local
-    let _5: &'6 closure; // anonymous local
-    let _6: closure; // anonymous local
 
-    storage_live(_4)
-    storage_live(_5)
-    storage_live(_6)
-    _6 = closure {  }
-    _5 = &_6
-    _4 = move _5
     storage_live(_0)
     storage_live(_3)
     storage_live(_1)
     storage_live(_2)
-    _3 = move _4
+    _3 = copy {promoted_const}
     _2 = &(*_3)
     _1 = &(*_2)
     _0 = &(*_1)
     storage_dead(_2)
     storage_dead(_1)
     storage_dead(_3)
-    storage_dead(_6)
-    storage_dead(_5)
-    storage_dead(_4)
     return
 }
 

@@ -1,6 +1,8 @@
 //! Integration tests for pre-borrowck specification extraction, host erasure, and anchor legality.
 use assert_cmd::prelude::CommandCargoExt;
-use charon_lib::{ast::*, export::CrateData, options::SerializationFormat, ullbc_ast as u};
+use charon_lib::{
+    ast::*, export::CrateData, llbc_ast as l, options::SerializationFormat, ullbc_ast as u,
+};
 use std::{fs, process::Command};
 
 mod util;
@@ -12,15 +14,18 @@ pub mod internal {
     pub fn entry() {}
     pub fn anchor(_: u32) {}
     pub fn precondition<T: FnOnce() -> bool>(_: T) {}
+    pub fn trusted<T: FnOnce() -> bool>(_: T) {}
     pub fn postcondition<T, U: FnOnce(T) -> bool>(_: U) {}
     pub trait TypeInvariant {
         fn invariant(&self) -> bool;
     }
     pub fn contract_assert<T: FnOnce() -> bool>(_: T) {}
-    pub fn contract_assume<T: FnOnce() -> bool>(_: T) {}
     pub fn split_case<T: FnOnce() -> bool>(_: T) {}
+    pub fn contract_assume<T: FnOnce() -> bool>(_: T) {}
+    pub fn loop_invariant<T: FnOnce() -> bool>(_: T) {}
     pub fn forall<T, U: FnOnce(T) -> bool>(_: U) -> bool { true }
     pub fn exists<T, U: FnOnce(T) -> bool>(_: U) -> bool { true }
+    pub fn old<'a, T: ?Sized>(p: &'a &mut T) -> &'a T { p }
     pub fn implies(_: bool, _: bool) -> bool { true }
 }
 "#;
@@ -84,6 +89,79 @@ fn expect_err_containing(code: &str, expected_substring: &str) {
             "expected error containing `{expected_substring}`, got:\n{stderr}"
         ),
     }
+}
+
+#[test]
+fn loop_invariants_stay_at_their_own_heads() {
+    let krate = expect_ok(
+        r#"
+        pub fn count(n: u32) {
+            let mut i = 0;
+            'outer: while {
+                { internal::anchor(0); internal::loop_invariant(|| i <= n); }
+                i < n
+            } {
+                let mut j = 0;
+                loop {
+                    { internal::anchor(0); internal::loop_invariant(|| j <= i); }
+                    if j == i { break; }
+                    j += 1;
+                    if j == 1 { continue; }
+                }
+                i += 1;
+                if i == 1 { continue 'outer; }
+            }
+            loop {
+                { internal::anchor(0); internal::loop_invariant(|| i <= n); }
+                break;
+            }
+        }
+        "#,
+    );
+    let body = krate
+        .fun_decls
+        .iter()
+        .find(|f| {
+            f.item_meta
+                .name
+                .name
+                .last()
+                .is_some_and(|e| e.as_ident().is_some_and(|(s, _)| s == "count"))
+        })
+        .expect("count function");
+    let Body::Structured(body) = &body.body else {
+        panic!("expected LLBC")
+    };
+    let mut invariants = Vec::new();
+    let mut entry_assertions = Vec::new();
+    body.body.clone().visit_statements(|stmt| match &stmt.kind {
+        l::StatementKind::Loop(block) => {
+            let first = block.statements.iter().find(|stmt| {
+                !matches!(
+                    stmt.kind,
+                    l::StatementKind::StorageLive(_)
+                        | l::StatementKind::StorageDead(_)
+                        | l::StatementKind::PlaceMention(_)
+                        | l::StatementKind::Nop
+                )
+            });
+            if let Some(l::StatementKind::ContractAssert {
+                kind: ContractAssertKind::LoopInvariant,
+                spec_closure_id,
+            }) = first.map(|stmt| &stmt.kind)
+            {
+                invariants.push(*spec_closure_id);
+            }
+        }
+        l::StatementKind::ContractAssert {
+            kind: ContractAssertKind::Assert,
+            spec_closure_id,
+        } => entry_assertions.push(*spec_closure_id),
+        _ => {}
+    });
+    assert_eq!(invariants.len(), 2);
+    assert_ne!(invariants[0], invariants[1]);
+    assert_eq!(entry_assertions.len(), 1);
 }
 
 #[test]
@@ -824,6 +902,103 @@ fn spec_bodies_strip_all_implicit_drops_and_reject_explicit_drop() -> anyhow::Re
     );
 
     Ok(())
+}
+
+#[test]
+fn trusted_marker_preserves_precondition_and_postcondition() {
+    let krate = expect_ok(
+        r#"
+        pub fn trusted_body(x: i32) -> i32 {
+            {
+                internal::entry();
+                internal::precondition(|| x >= 0);
+            }
+            {
+                internal::entry();
+                internal::trusted(|| true);
+            }
+            {
+                internal::entry();
+                internal::postcondition::<i32, _>(|r| r == x);
+            }
+            core::cmp::max(x, 0)
+        }
+        "#,
+    );
+
+    let fun = krate
+        .fun_decls
+        .iter()
+        .find(|f| {
+            f.item_meta.name.name.last().is_some_and(|elem| {
+                elem.as_ident()
+                    .is_some_and(|(name, _)| name == "trusted_body")
+            })
+        })
+        .expect("trusted_body function");
+    assert_eq!(fun.specs.preconditions.len(), 1);
+    assert_eq!(fun.specs.postconditions.len(), 1);
+
+    assert!(fun.specs.trusted);
+    assert!(
+        !krate
+            .fun_decls
+            .iter()
+            .any(|f| { f.item_meta.name.equals_ref_name(&["core", "cmp", "max"]) })
+    );
+}
+
+#[test]
+fn old_accepts_a_mutable_parameter_in_a_postcondition() {
+    expect_ok(
+        r#"
+        pub fn increment(p: &mut u32) {
+            {
+                internal::entry();
+                internal::postcondition::<(), _>(|_| *p == *internal::old(&p) + 1);
+            }
+            *p += 1;
+        }
+
+        pub fn preserve(v: &mut [u32]) {
+            {
+                internal::entry();
+                internal::postcondition::<(), _>(|_| internal::forall(|i: usize|
+                    i >= v.len() || v[i] == internal::old(&v)[i]));
+            }
+        }
+        "#,
+    );
+}
+
+#[test]
+fn old_rejects_non_parameters_and_non_postconditions() {
+    let invalid_arg = "the argument of `old` must be a mutable reference parameter";
+    for code in [
+        r#"pub fn returned(p: &mut u32) -> &mut u32 {
+            { internal::entry(); internal::postcondition::<&mut u32, _>(|r| *internal::old(&r) == 0); }
+            p
+        }"#,
+        r#"pub fn quantified() {
+            { internal::entry(); internal::postcondition::<(), _>(|_| internal::forall(|q: &mut u32| *internal::old(&q) == 0)); }
+        }"#,
+        r#"pub struct Pair<'a> { pub first: &'a mut u32 }
+        pub fn field(p: &mut Pair) {
+            { internal::entry(); internal::postcondition::<(), _>(|_| *internal::old(&p.first) == 0); }
+        }"#,
+    ] {
+        expect_err_containing(code, invalid_arg);
+    }
+    for code in [
+        r#"pub fn pre(p: &mut u32) {
+            { internal::entry(); internal::precondition(|| *internal::old(&p) == 0); }
+        }"#,
+        r#"pub fn inline(p: &mut u32) {
+            { internal::anchor(0); internal::contract_assert(|| *internal::old(&p) == 0); }
+        }"#,
+    ] {
+        expect_err_containing(code, "`old` can only be used in postconditions");
+    }
 }
 
 #[test]

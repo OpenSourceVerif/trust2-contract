@@ -4,7 +4,7 @@
 
 函数契约规定调用函数时需要满足的条件，以及函数正常返回时保证的条件。
 
-{{#syntax FunctionContract}}
+{{#syntax FunctionContract Trusted ExternalSpec SpecParameters}}
 
 {{#rule contract.function.intro}}
 
@@ -50,6 +50,24 @@ impl Counter {
 }
 ```
 
+
+## 受信契约
+
+`#[trusted]` 要求验证器采用函数已声明的契约，跳过函数体的证明。同一 crate 内的调用者仍须建立所有前置条件，之后可以使用后置条件。Why3 收到的是抽象 `val` 声明。普通 Rust 构建仍使用原来的函数体。
+
+该属性适用于有函数体的安全、非泛型同步 Rust 函数。参数和返回值限于按值传递的定宽整数、布尔、字符和单元类型。递归组和无体声明需要独立支持。Rust 编译器与 Charon 仍会处理函数实现。契约作者负责确认实现满足声明的保证，以及实现的副作用和终止行为与验证模型的假设一致。
+
+```rust,ignore
+use trust2_contract::prelude::*;
+
+#[trusted]
+#[precondition(x >= 0)]
+#[postcondition(|r| r >= 0)]
+pub fn nonnegative(x: i32) -> i32 {
+    x
+}
+```
+
 {{#rule contract.function.boundary}}
 
 ## 实现边界 <a id="contract.function.boundary-title"></a>
@@ -71,3 +89,25 @@ trait Reader {
 这里需要能把条件保存到方法声明上，供后续处理实现和调用时使用。契约如何由实现沿用，以及是否允许加强保证，仍待明确。
 
 **特殊函数形式（前端）。** `#[precondition(x < 100)] const fn f(x: u32) -> u32 { x }` 的展开会调用非常量辅助函数；`#[postcondition(|r| r > 0)] async fn f() -> u32 { 1 }` 则在前端提取时遇到尚不支持的协程类型。要覆盖这些形式，需要分别适配常量上下文，以及异步函数完成后得到的返回值。
+
+## 为已有函数补写契约
+
+`spec!` 声明一个带契约的转发函数。声明用限定路径指定目标函数，参数按声明顺序传入。Rust 检查调用的类型。
+
+```rust,ignore
+use trust2_contract::prelude::*;
+
+spec! {
+    #[precondition(x >= 0)]
+    #[postcondition(|r| r == x)]
+    pub fn abs_nonnegative(x: i32) -> i32 = i32::abs;
+}
+
+#[precondition(x >= 0)]
+#[postcondition(|r| r == x)]
+pub fn use_abs(x: i32) -> i32 {
+    abs_nonnegative(x)
+}
+```
+
+契约只作用于新入口 `abs_nonnegative`。直接调用 `i32::abs` 不会使用这份契约。验证采用 `#[trusted]` 的签名限制和语义，调用方证明前置条件，目标函数的后置条件由声明者保证。

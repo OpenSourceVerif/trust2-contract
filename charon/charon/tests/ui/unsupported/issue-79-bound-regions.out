@@ -47,6 +47,22 @@ where
     TypeOutlives0: T: '_0,
 = <opaque>
 
+// Full name: test_crate::main::{promoted_const}
+fn {promoted_const}() -> &'_ [i32; 1usize]
+{
+    let _0: &'0 [i32; 1usize]; // return
+    let _1: [i32; 1usize]; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = [const 0i32]
+    _0 = &_1
+    return
+}
+
+// Full name: test_crate::main::{promoted_const}
+const {promoted_const}: &'_ [i32; 1usize] = {promoted_const}()
+
 // Full name: test_crate::main
 fn main()
 {
@@ -59,30 +75,18 @@ fn main()
     let _6: Iter<'19, i32>[{built_in impl Sized for i32}]; // anonymous local
     let _7: &'20 [i32]; // anonymous local
     let _8: &'21 [i32; 1usize]; // anonymous local
-    let _9: &'22 [i32; 1usize]; // anonymous local
-    let _10: &'29 [i32; 1usize]; // anonymous local
-    let _11: [i32; 1usize]; // anonymous local
 
-    storage_live(_9)
-    storage_live(_10)
-    storage_live(_11)
-    _11 = [const 0i32]
-    _10 = &_11
-    _9 = move _10
     storage_live(_0)
     storage_live(_8)
     _0 = ()
     storage_live(slice)
     storage_live(_2)
     storage_live(_3)
-    _8 = move _9
+    _8 = copy {promoted_const}
     _3 = &(*_8)
     _2 = &(*_3)
     slice = @ArrayToSliceShared<'_, i32, 1usize>(move _2)
-    ↳⚡ storage_dead(_11)
-        storage_dead(_10)
-        storage_dead(_9)
-        undefined_behavior
+    ↳⚡ undefined_behavior
     storage_dead(_2)
     storage_dead(_3)
     storage_live(_4)
@@ -104,9 +108,6 @@ fn main()
     _0 = ()
     storage_dead(slice)
     storage_dead(_8)
-    storage_dead(_11)
-    storage_dead(_10)
-    storage_dead(_9)
     return
 }
 

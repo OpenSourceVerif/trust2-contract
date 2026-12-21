@@ -4,7 +4,7 @@
 
 Logic expressions form the conditions used in contracts, statement annotations, and type invariants. They use Rust expressions together with quantifiers, implication, and an old-state marker.
 
-{{#syntax Condition Expr Arguments Field UnaryOp BinaryOp}}
+{{#syntax Condition ConditionList Expr Arguments Field UnaryOp BinaryOp LogicFunction LetBinding}}
 
 {{#rule contract.expression.intro}}
 
@@ -15,6 +15,21 @@ A `Condition` must have type `bool`. Subexpressions may have other Rust types: f
 Names refer to bindings in scope. Field access, dereferencing, indexing, and function or method calls use Rust typing and borrowing rules. Parentheses group expressions without changing their value.
 
 Integer expressions use Rust integer types, including their finite ranges and arithmetic checks. The specification interface does not introduce mathematical integers or real numbers. An expression that indexes a collection must also satisfy the index bounds; appearing in a specification does not remove that requirement.
+
+
+## Bindings in condition lists
+
+In a precondition, postcondition, or loop invariant list, `let name = expression;` binds an immutable name for the rest of that list. The initializer can read any name already in scope. A later binding of the same name shadows the earlier one.
+
+Clauses are evaluated in order. A false condition short-circuits the rest of the list, including later initializers. The list ends with a Boolean condition. Separate attributes and loop invariants each have their own scope.
+
+```rust,ignore
+#[precondition(value <= 10; let next = value + 1; next <= 11;)]
+#[postcondition(|result| let expected = value + 1; result == expected;)]
+pub fn increment(value: u32) -> u32 {
+    value + 1
+}
+```
 
 ## Operator precedence <a id="operators"></a>
 
@@ -81,3 +96,23 @@ Enum conditions can use `match`, as shown in the [type-invariant examples](invar
 **Slice conditions (backend).** The example's `i < values.len() && values[i] > 0` can be extracted. Verification still needs translation of slices, lengths, index types, and indexing to express that the index is valid and the element positive.
 
 **Calls within specifications (frontend and backend; rules remain open).** Ordinary calls such as `#[precondition(positive(x))]` can enter LLBC. The frontend also accepts a call to a function that modifies global state before returning `bool`; `Fn + Copy` alone does not exclude such side effects. Which functions are admissible and how their side effects are restricted need to be defined, then enforced through frontend checks and backend logical representations. Extracting an ordinary call is not enough to establish that it can be verified as a logical condition.
+
+## Logic functions
+
+`#[logic]` makes a Rust definition available in specifications. Verification proves that the return value equals the defining expression. Callers can use this equation. Ordinary builds keep the function.
+
+```rust,ignore
+use trust2_contract::prelude::*;
+
+#[logic]
+pub fn larger(a: i32, b: i32) -> i32 {
+    if a > b { a } else { b }
+}
+
+#[postcondition(|r| r == larger(x, y))]
+pub fn choose(x: i32, y: i32) -> i32 {
+    if x < y { y } else { x }
+}
+```
+
+Use fixed-width integers, `bool` or `char` for parameters and the return type. The body consists of one expression over parameters and literals, using comparisons, Boolean operators, addition, subtraction, multiplication and `if/else`. Writes, external state and function calls are rejected. Integer arithmetic still requires overflow proofs.

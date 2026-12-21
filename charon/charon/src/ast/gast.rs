@@ -244,6 +244,8 @@ pub struct SpecClosure {
 pub struct FunSpecs {
     pub preconditions: Vec<SpecClosure>,
     pub postconditions: Vec<SpecClosure>,
+    /// The verifier uses the contract and skips proof of the implementation.
+    pub trusted: bool,
 }
 
 /// A function definition
@@ -669,6 +671,8 @@ pub enum ContractAssertKind {
     Assert,
     #[cfg_attr(feature = "charon_on_charon", charon::rename("CAssume"))]
     Assume,
+    /// An invariant at a source loop head. The closure observes the state before its guard.
+    LoopInvariant,
     #[cfg_attr(feature = "charon_on_charon", charon::rename("CSplitCase"))]
     SplitCase,
 }

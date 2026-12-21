@@ -32,6 +32,8 @@ pub(crate) struct BodyTransCtx<'tcx, 'tctx, 'ictx> {
     pub i_ctx: &'ictx mut ItemTransCtx<'tcx, 'tctx>,
     /// List of body locals.
     pub local_decls: &'ictx rustc_index::IndexVec<mir::Local, mir::LocalDecl<'tcx>>,
+    /// Original blocks, including the unwind paths of diverging calls.
+    mir_blocks: &'ictx mir::BasicBlocks<'tcx>,
 
     /// What kind of drops we get in this body.
     pub drop_kind: DropKind,
@@ -62,6 +64,7 @@ impl<'tcx, 'tctx, 'ictx> BodyTransCtx<'tcx, 'tctx, 'ictx> {
         BodyTransCtx {
             i_ctx,
             local_decls: &body.local_decls,
+            mir_blocks: &body.basic_blocks,
             drop_kind,
             locals: Default::default(),
             locals_map: Default::default(),
@@ -155,7 +158,7 @@ impl<'tcx> ItemTransCtx<'tcx, '_> {
     ) -> Result<Body, Error> {
         // Retrieve the body
         if let Some(body) = self.get_mir(def.this(), span)? {
-            Ok(self.translate_body(span, body, &def.source_text))
+            Ok(self.translate_body(span, body.body, &def.source_text, body.borrowck_owner))
         } else if let Some(value) = self.evaluate_const_def(def) {
             // For globals without MIR, generate a body by evaluating the global.
             // TODO: we lost the MIR of some consts on a rustc update. A trait assoc const
@@ -181,6 +184,7 @@ impl<'tcx> ItemTransCtx<'tcx, '_> {
         span: Span,
         body: mir::Body<'tcx>,
         source_text: &Option<String>,
+        borrowck_owner: Option<rustc_hir::def_id::LocalDefId>,
     ) -> Body {
         let drop_kind = match body.phase {
             mir::MirPhase::Built | mir::MirPhase::Analysis(..) => DropKind::Conditional,
@@ -192,7 +196,7 @@ impl<'tcx> ItemTransCtx<'tcx, '_> {
         let res = panic::catch_unwind(move || {
             let body = Rc::new({ body }.0);
             let ctx = BodyTransCtx::new(*ctx, &body, drop_kind);
-            ctx.translate_body(&body, source_text)
+            ctx.translate_body(&body, source_text, borrowck_owner)
         });
         match res {
             Ok(Ok(body)) => body,
@@ -525,9 +529,12 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
     }
 
     /// Translate a function's local variables by adding them in the environment.
-    fn translate_body_locals(&mut self, body: &mir::Body<'tcx>) -> Result<(), Error> {
-        // Translate the parameters
-        for (index, var) in body.local_decls.iter_enumerated() {
+    fn translate_body_locals(
+        &mut self,
+        body: &mir::Body<'tcx>,
+        local_count: usize,
+    ) -> Result<(), Error> {
+        for (index, var) in body.local_decls.iter_enumerated().take(local_count) {
             // Find the name of the variable
             let name: Option<String> = hax::name_of_local(index, &body.var_debug_info);
 
@@ -657,6 +664,7 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
         mut self,
         mir_body: &mir::Body<'tcx>,
         source_text: &Option<String>,
+        borrowck_owner: Option<rustc_hir::def_id::LocalDefId>,
     ) -> Result<Body, Error> {
         // Compute the span information
         let span = self.translate_span(&mir_body.span);
@@ -664,7 +672,36 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
         // Initialize the local variables
         trace!("Translating the body locals");
         self.locals.arg_count = mir_body.arg_count;
-        self.translate_body_locals(mir_body)?;
+        let trusted = mir_body.source.promoted.is_none()
+            && matches!(self.i_ctx.item_id, Some(ItemId::Fun(_)))
+            && matches!(mir_body.source.instance, ty::InstanceKind::Item(_))
+            && mir_body.source.def_id().as_local().is_some_and(|def_id| {
+                self.i_ctx
+                    .t_ctx
+                    .host_spec_sites
+                    .get(&def_id)
+                    .is_some_and(|sites| {
+                        sites
+                            .iter()
+                            .any(|site| matches!(site.kind, crate::spec_mir::HostSpecKind::Trusted))
+                    })
+            });
+        if trusted {
+            // Keep return/argument locals for contract captures and parameter names.
+            // Never register dependencies from implementation locals or blocks.
+            self.translate_body_locals(mir_body, mir_body.arg_count + 1)?;
+            self.translate_host_spec_sites(mir_body, true)?;
+            let bound_body_regions = self.i_ctx.lifetime_freshener.take().unwrap().slot_count();
+            self.i_ctx.lifetime_freshener = Some(Default::default());
+            return Ok(Body::Unstructured(ExprBody {
+                span,
+                locals: self.locals,
+                bound_body_regions,
+                body: std::iter::once(BlockData::new_unreachable()).collect(),
+                comments: Vec::new(),
+            }));
+        }
+        self.translate_body_locals(mir_body, mir_body.local_decls.len())?;
 
         // Translate the expression body
         trace!("Translating the expression body");
@@ -688,7 +725,7 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
 
         let bound_body_regions = self.i_ctx.lifetime_freshener.take().unwrap().slot_count();
         self.i_ctx.lifetime_freshener = Some(Default::default());
-        self.translate_host_spec_sites(mir_body)?;
+        self.translate_host_spec_sites(mir_body, false)?;
 
         // Create the body
         let comments = self.translate_body_comments(source_text, span);
@@ -699,17 +736,11 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
             body: self.blocks.make_contiguous(),
             comments,
         };
-        let is_spec_body = mir_body
-            .source
-            .def_id()
-            .as_local()
-            .is_some_and(|local| self.i_ctx.t_ctx.spec_mir_bodies.contains_key(&local));
-        if self.i_ctx.t_ctx.translated.options.export_borrowck && !is_spec_body {
+        if let Some(local) = borrowck_owner {
             let function = match self.i_ctx.item_id {
                 Some(ItemId::Fun(id)) => id,
                 _ => unreachable!(),
             };
-            let local = mir_body.source.def_id().expect_local();
             let facts = self
                 .i_ctx
                 .t_ctx
@@ -722,6 +753,7 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
                 function,
                 &self.locals_map,
                 &self.borrowck_anchors,
+                self.i_ctx.t_ctx.translated.options.export_polonius,
                 &mut body,
             );
             self.i_ctx
@@ -731,7 +763,7 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
                 .get_or_insert_with(|| BorrowckData {
                     schema_version: 1,
                     producer: "rustc-nll".into(),
-                    stage: "ullbc-final-borrowck-v2".into(),
+                    stage: "ullbc-after-mir-translation".into(),
                     bodies: Vec::new(),
                 })
                 .bodies
@@ -742,8 +774,14 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
 
     /// Registers specification closures extracted before `mir_borrowck` and translates their
     /// captured host places into ULLBC `Rvalue`s.
-    fn translate_host_spec_sites(&mut self, mir_body: &mir::Body<'tcx>) -> Result<(), Error> {
-        if !matches!(mir_body.source.instance, ty::InstanceKind::Item(_)) {
+    fn translate_host_spec_sites(
+        &mut self,
+        mir_body: &mir::Body<'tcx>,
+        trusted: bool,
+    ) -> Result<(), Error> {
+        if mir_body.source.promoted.is_some()
+            || !matches!(mir_body.source.instance, ty::InstanceKind::Item(_))
+        {
             return Ok(());
         }
         let Some(host_local_def_id) = mir_body.source.def_id().as_local() else {
@@ -752,6 +790,15 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
         let Some(ItemId::Fun(host_fun_id)) = self.i_ctx.item_id else {
             return Ok(());
         };
+        if std::env::var_os(charon_lib::trace::CHARON_TRACE_DIR).is_some() {
+            self.i_ctx
+                .t_ctx
+                .trace_fun_defs
+                .push(charon_lib::trace::FunDefEntry {
+                    def_index: host_local_def_id.local_def_index.as_u32(),
+                    fun_id: host_fun_id,
+                });
+        }
         let Some(sites) = self.i_ctx.t_ctx.host_spec_sites.remove(&host_local_def_id) else {
             return Ok(());
         };
@@ -760,6 +807,18 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
         let mut pending = charon_lib::transform::collect_specs::PendingFunSpecs::default();
 
         for site in sites {
+            if matches!(site.kind, crate::spec_mir::HostSpecKind::Trusted) {
+                pending.trusted = true;
+                continue;
+            }
+            if trusted
+                && matches!(
+                    site.kind,
+                    crate::spec_mir::HostSpecKind::InlineAssert { .. }
+                )
+            {
+                continue;
+            }
             let span = self.translate_span(&site.span);
             let mut captures = Vec::with_capacity(site.captures.len());
             {
@@ -806,6 +865,7 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
                 captures,
             };
             match site.kind {
+                crate::spec_mir::HostSpecKind::Trusted => unreachable!(),
                 crate::spec_mir::HostSpecKind::Precondition => {
                     pending.preconditions.push(pending_closure);
                 }
@@ -1021,14 +1081,13 @@ impl<'tcx> BlockTransCtx<'tcx, '_, '_, '_> {
                         from_end: false,
                     }
                 }
-                &ConstantIndex {
-                    offset, from_end, ..
-                } => {
+                &ConstantIndex { offset, min_length, from_end } => {
                     let offset = Operand::Const(Box::new(
                         ScalarValue::mk_usize(ptr_size, offset).to_constant(),
                     ));
-                    ProjectionElem::Index {
+                    ProjectionElem::ConstantIndex {
                         offset: Box::new(offset),
+                        min_length,
                         from_end,
                     }
                 }
@@ -1702,16 +1761,26 @@ impl<'tcx> BlockTransCtx<'tcx, '_, '_, '_> {
                     .is_some_and(|lang_it| panic_lang_items.iter().contains(&lang_it.as_str()))
                     || panic_names.iter().any(|panic| name.equals_ref_name(panic))
                 {
-                    // If the call is `panic!`, then the target is `None`.
-                    // I don't know in which other cases it can be `None`.
                     assert!(target.is_none());
-                    // We ignore the arguments
-                    // TODO: shouldn't we do something with the unwind edge?
-                    return Ok(TerminatorKind::Abort(AbortKind::Panic(Some(name))));
-                } else {
-                    let fn_ptr = self.translate_fn_ptr(span, item, TransItemSourceKind::Fun)?;
-                    FnOperand::Regular(fn_ptr)
+                    // The literal-panic shorthand has neither operands nor an
+                    // unwind target. Keep a full diverging call when either
+                    // erasure would lose an effect in the borrowck export.
+                    let erase_unwind = match unwind {
+                        mir::UnwindAction::Continue => true,
+                        mir::UnwindAction::Cleanup(block) => {
+                            let cleanup = &self.mir_blocks[*block];
+                            cleanup.statements.is_empty()
+                                && matches!(cleanup.terminator().kind, mir::TerminatorKind::UnwindResume)
+                        }
+                        _ => false,
+                    };
+                    let literal_args = args.iter().all(|arg| matches!(arg.node, mir::Operand::Constant(_)));
+                    if !self.t_ctx.translated.options.export_borrowck || (literal_args && erase_unwind) {
+                        return Ok(TerminatorKind::Abort(AbortKind::Panic(Some(name))));
+                    }
                 }
+                let fn_ptr = self.translate_fn_ptr(span, item, TransItemSourceKind::Fun)?;
+                FnOperand::Regular(fn_ptr)
             }
             _ => {
                 // Call to a function pointer.

@@ -10,7 +10,11 @@ pub(crate) struct Liveness {
     pub after: BTreeMap<Location, BTreeSet<LocalId>>,
 }
 
-pub(crate) fn compute(program: &Program) -> Liveness {
+pub(crate) fn compute(
+    program: &Program,
+    erased_call_inputs: &BTreeMap<Location, &BTreeSet<LocalId>>,
+    add_erased_uses: impl Fn(Location, &mut BTreeSet<LocalId>),
+) -> Liveness {
     let mut entries: BTreeMap<_, BTreeSet<LocalId>> = program
         .blocks
         .keys()
@@ -35,6 +39,12 @@ pub(crate) fn compute(program: &Program) -> Liveness {
             };
             after.insert(location, live.clone());
             match op {
+                Operation::Mention(p) if program.tracks_pointer_use(p.local()) => {
+                    live.insert(p.local());
+                }
+                Operation::Return if program.tracks_pointer_use(LocalId::ZERO) => {
+                    live.insert(LocalId::ZERO);
+                }
                 Operation::Allocate(id) | Operation::Deallocate(id) => {
                     live.remove(id);
                 }
@@ -43,20 +53,37 @@ pub(crate) fn compute(program: &Program) -> Liveness {
                         Place::Local(id) => {
                             live.remove(id);
                         }
-                        Place::Deref(id) => {
+                        Place::Deref(id) | Place::DerefField { local: id, .. }
+                        | Place::DerefFieldPath { local: id, .. } | Place::DerefPath { local: id, .. } => {
                             live.insert(*id);
                         }
+                        Place::Field { local, .. } if program.tracks_pointer_use(*local) => {
+                            live.insert(*local);
+                        }
+                        Place::Field { .. } => {}
                     }
-                    if let Rhs::Use(Operand::Copy(p) | Operand::Move(p)) = rhs {
-                        let (Place::Local(id) | Place::Deref(id)) = p;
-                        if program.references.contains(id) {
-                            live.insert(*id);
-                        }
+                    if let Rhs::Borrow(_, p) | Rhs::FakeBorrow(p) | Rhs::RawAddress { place: p, .. } = rhs
+                        && program.tracks_pointer_use(p.local())
+                    {
+                        live.insert(p.local());
                     }
                 }
                 _ => {}
             }
+            for operand in op.operands() {
+                if let Operand::Copy(p) | Operand::Move(p) = operand
+                    && program.tracks_pointer_use(p.local())
+                {
+                    live.insert(p.local());
+                }
+            }
+            if let Some(inputs) = erased_call_inputs.get(&location) {
+                live.extend(inputs.iter().copied().filter(|&local| program.tracks_pointer_use(local)));
+            }
             before.insert(location, live.clone());
+            // The erased MIR read has already happened at the current statement.
+            // Its use is visible only when propagating back across the boundary.
+            add_erased_uses(location, &mut live);
         }
         if entries[&id] != live {
             entries.insert(id, live);
@@ -82,6 +109,12 @@ mod tests {
         let b = BlockId::from(1);
         let r = LocalId::from(2);
         let program = Program {
+            union_places: Default::default(),
+            deref_types: BTreeMap::new(),
+            strings: Vec::new(),
+            byte_strings: Vec::new(),
+            nested_input_referents: BTreeMap::new(),
+            locals: vec![],
             blocks: BTreeMap::from([
                 (
                     a,
@@ -107,9 +140,11 @@ mod tests {
                 ),
             ]),
             references: BTreeSet::from([r]),
+            raw_pointers: BTreeSet::new(),
+            raw_deref_fields: BTreeMap::new(),
             explicit_storage: BTreeSet::new(),
         };
-        let live = compute(&program);
+        let live = compute(&program, &BTreeMap::new(), |_, _| {});
         assert_eq!(
             live.before[&Location {
                 block: a,

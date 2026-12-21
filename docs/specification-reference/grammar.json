@@ -1,14 +1,14 @@
 {
   "Specification": {
-    "definition": "FunctionContract | TypeInvariant | ContractStatement",
+    "definition": "FunctionContract | TypeInvariant | ContractStatement | Lemma | LogicFunction | ExternalSpec",
     "chapter": "specifications.md"
   },
   "FunctionContract": {
-    "definition": "Precondition | Postcondition",
+    "definition": "Precondition | Postcondition | Trusted",
     "chapter": "function-contracts.md"
   },
   "Precondition": {
-    "definition": "\"#\" \"[\" \"precondition\" \"(\" Condition \")\" \"]\"",
+    "definition": "\"#\" \"[\" \"precondition\" \"(\" ConditionList \")\" \"]\"",
     "chapter": "preconditions.md"
   },
   "Postcondition": {
@@ -16,7 +16,7 @@
     "chapter": "postconditions.md"
   },
   "ResultPredicate": {
-    "definition": "\"|\" IDENTIFIER (\":\" Type)? \"|\" Condition",
+    "definition": "\"|\" IDENTIFIER (\":\" Type)? \"|\" ConditionList",
     "chapter": "postconditions.md"
   },
   "TypeInvariant": {
@@ -24,7 +24,7 @@
     "chapter": "invariants.md"
   },
   "ContractStatement": {
-    "definition": "Assertion | Assumption | SplitCase",
+    "definition": "Assertion | Assumption | Apply | Instantiation | LoopInvariant | SplitCase",
     "chapter": "statements.md"
   },
   "Condition": {
@@ -52,7 +52,7 @@
     "chapter": "expressions.md"
   },
   "Quantifier": {
-    "definition": "(\"forall\" | \"exists\") \"!\" \"(\" QuantifierPredicate \")\"",
+    "definition": "(\"forall\" | \"exists\") \"!\" \"(\" QuantifierPredicate \")\"\n| \"each\" \"!\" \"(\" IDENTIFIER \":\" Type EachDomain \";\" Condition \")\"",
     "chapter": "quantifiers.md"
   },
   "QuantifierPredicate": {
@@ -74,6 +74,54 @@
   "Assumption": {
     "definition": "\"contract_assume\" \"!\" \"(\" Condition \")\" \";\"",
     "chapter": "assumptions.md"
+  },
+  "Lemma": {
+    "definition": "\"lemma\" \"!\" \"{\" IDENTIFIER \"(\" LemmaParameters? \")\"\n\"requires\" Condition \";\" \"ensures\" Condition \";\" \"}\"",
+    "chapter": "statements.md"
+  },
+  "LemmaParameters": {
+    "definition": "IDENTIFIER \":\" Type (\",\" IDENTIFIER \":\" Type)* \",\"?",
+    "chapter": "statements.md"
+  },
+  "Apply": {
+    "definition": "\"apply\" \"!\" \"(\" IDENTIFIER \"(\" Arguments? \")\" \")\" \";\"",
+    "chapter": "statements.md"
+  },
+  "EachDomain": {
+    "definition": "\";\" Condition | \"in\" Expr \"..\" Expr | \"in\" Expr \"..=\" Expr",
+    "chapter": "quantifiers.md"
+  },
+  "ConditionList": {
+    "definition": "(LetBinding \";\" | Condition \";\")* Condition \";\"?",
+    "chapter": "expressions.md"
+  },
+  "Instantiation": {
+    "definition": "\"instantiate\" \"!\" \"(\" QuantifierPredicate \";\" Expr \";\"? \")\" \";\"",
+    "chapter": "statements.md"
+  },
+  "LogicFunction": {
+    "definition": "\"#\" \"[\" \"logic\" \"]\"",
+    "chapter": "expressions.md"
+  },
+  "Trusted": {
+    "definition": "\"#\" \"[\" \"trusted\" \"]\"",
+    "chapter": "function-contracts.md"
+  },
+  "ExternalSpec": {
+    "definition": "\"spec\" \"!\" \"{\" (Precondition | Postcondition) (Precondition | Postcondition)* \"pub\"? \"fn\" IDENTIFIER \"(\" SpecParameters? \")\" (\"->\" Type)? \"=\" Path \";\" \"}\"",
+    "chapter": "function-contracts.md"
+  },
+  "SpecParameters": {
+    "definition": "IDENTIFIER \":\" Type (\",\" IDENTIFIER \":\" Type)* \",\"?",
+    "chapter": "function-contracts.md"
+  },
+  "LoopInvariant": {
+    "definition": "\"loop_invariant\" \"!\" \"{\" \"[\" ConditionList \"]\" RustLoop \"}\"",
+    "chapter": "statements.md"
+  },
+  "LetBinding": {
+    "definition": "\"let\" IDENTIFIER \"=\" Expr",
+    "chapter": "expressions.md"
   },
   "SplitCase": {
     "definition": "\"split_case\" \"!\" \"(\" Condition \")\" \";\"",

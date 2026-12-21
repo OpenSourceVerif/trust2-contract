@@ -4,7 +4,7 @@
 
 逻辑表达式构成契约、语句标注和类型不变式中的条件。它们使用 Rust 表达式，并扩展了量词、蕴含和旧状态标记。
 
-{{#syntax Condition Expr Arguments Field UnaryOp BinaryOp}}
+{{#syntax Condition ConditionList Expr Arguments Field UnaryOp BinaryOp LogicFunction LetBinding}}
 
 {{#rule contract.expression.intro}}
 
@@ -15,6 +15,20 @@
 名称引用作用域内的绑定。字段访问、解引用、索引、函数调用和方法调用遵循 Rust 的类型与借用规则。圆括号用于分组，不改变表达式的值。
 
 整数表达式使用 Rust 整数类型，遵循其有限取值范围和算术检查。规约接口没有引入数学整数或实数。访问集合元素的表达式同样必须满足索引边界要求；表达式出现在规约中不会免除这一要求。
+
+## 条件列表中的绑定
+
+前置条件、后置条件和循环不变式的列表都可以写 `let name = expression;`。绑定是不可变的，作用域从下一项开始，到当前列表结束。初始化表达式可以引用此前已在作用域中的名字。同名绑定遮蔽前一个绑定。
+
+列表按书写顺序求值。某项条件为假时，后续条件和绑定的初始化表达式都会短路。列表须以布尔条件结束。每个契约属性和循环不变式各有自己的作用域。
+
+```rust,ignore
+#[precondition(value <= 10; let next = value + 1; next <= 11;)]
+#[postcondition(|result| let expected = value + 1; result == expected;)]
+pub fn increment(value: u32) -> u32 {
+    value + 1
+}
+```
 
 ## 运算符 <a id="operators"></a>
 
@@ -81,3 +95,23 @@ pub fn selected(x: u8, flag: bool) -> u8 {
 **切片条件（后端）。** 上例的 `i < values.len() && values[i] > 0` 可以提取，但验证还需要切片、长度、下标类型和索引操作的翻译，以便表达“索引有效且元素为正”。
 
 **规约中的函数调用（前后端，规则待明确）。** `#[precondition(positive(x))]` 这类普通调用可以进入 LLBC。当前前端也会接受调用一个修改全局状态、再返回 `bool` 的函数；`Fn + Copy` 约束本身并不排除这种副作用。哪些函数可以用于规约、如何约束其副作用，需要先明确，再由前端检查和后端逻辑表示共同落实。普通调用能够提取，还不足以保证它可作为逻辑条件完成验证。
+
+## 逻辑函数
+
+`#[logic]` 将一个 Rust 函数的定义用于规约。验证器证明返回值等于定义中的表达式，调用处可以使用这个等式。普通构建保留原函数。
+
+```rust,ignore
+use trust2_contract::prelude::*;
+
+#[logic]
+pub fn larger(a: i32, b: i32) -> i32 {
+    if a > b { a } else { b }
+}
+
+#[postcondition(|r| r == larger(x, y))]
+pub fn choose(x: i32, y: i32) -> i32 {
+    if x < y { y } else { x }
+}
+```
+
+参数和返回值可以是定宽整数、`bool` 或 `char`。函数体只包含一个由参数、字面量、比较、布尔运算、加减乘和 `if/else` 组成的表达式。禁止写入、读取外部状态和调用其他函数。整数运算仍需证明不会溢出。

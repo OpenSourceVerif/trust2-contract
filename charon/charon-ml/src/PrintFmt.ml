@@ -1256,6 +1256,9 @@ let rec pp_projection_elem (env : fmt_env) (sub : string)
   | ProjIndex (off, from_end) ->
       let idx_pre = if from_end then "-" else "" in
       Format.fprintf fmt "%s[%s%s]" sub idx_pre (operand_to_string env off)
+  | ConstantIndex (off, _, from_end) ->
+      let idx_pre = if from_end then "-" else "" in
+      Format.fprintf fmt "%s[%s%s]" sub idx_pre (operand_to_string env off)
   | Subslice (from, to_, from_end) ->
       let to_ =
         if from_end then "-" ^ operand_to_string env to_
@@ -1810,6 +1813,7 @@ let pp_contract_assert_kind (fmt : Format.formatter)
   match kind with
   | CAssert -> pp_string fmt "contract_assert"
   | CAssume -> pp_string fmt "contract_assume"
+  | LoopInvariant -> pp_string fmt "loop_invariant"
   | CSplitCase -> pp_string fmt "split_case"
 
 let pp_quant_kind (fmt : Format.formatter) (kind : quant_kind) : unit =

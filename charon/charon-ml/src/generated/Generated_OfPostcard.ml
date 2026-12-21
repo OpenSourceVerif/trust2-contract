@@ -478,7 +478,8 @@ and contract_assert_kind_of_postcard (ctx : of_postcard_ctx)
      match __tag with
      | 0 -> Ok CAssert
      | 1 -> Ok CAssume
-     | 2 -> Ok CSplitCase
+     | 2 -> Ok LoopInvariant
+     | 3 -> Ok CSplitCase
      | _ -> Error ("unknown enum variant tag: " ^ string_of_int __tag))
 
 and copy_non_overlapping_of_postcard (ctx : of_postcard_ctx)
@@ -983,6 +984,11 @@ and projection_elem_of_postcard (ctx : of_postcard_ctx) (st : postcard_state) :
          let* to_ = box_of_postcard operand_of_postcard ctx st in
          let* from_end = bool_of_postcard ctx st in
          Ok (Subslice (from, to_, from_end))
+     | 5 ->
+         let* offset = box_of_postcard operand_of_postcard ctx st in
+         let* min_length = u64_of_postcard ctx st in
+         let* from_end = bool_of_postcard ctx st in
+         Ok (ConstantIndex (offset, min_length, from_end))
      | _ -> Error ("unknown enum variant tag: " ^ string_of_int __tag))
 
 and provenance_of_postcard (ctx : of_postcard_ctx) (st : postcard_state) :
@@ -1855,108 +1861,339 @@ and body_of_postcard (ctx : of_postcard_ctx) (st : postcard_state) :
          Ok (ErrorBody x_0)
      | _ -> Error ("unknown enum variant tag: " ^ string_of_int __tag))
 
+and body_borrowck_info_of_postcard (ctx : of_postcard_ctx) (st : postcard_state)
+    : (body_borrowck_info, string) result =
+  combine_error_msgs st __FUNCTION__
+    (let* function_id = fun_decl_id_of_postcard ctx st in
+     let* unsupported = option_of_postcard string_of_postcard ctx st in
+     let* body_fingerprint = string_of_postcard ctx st in
+     let* loans = list_of_postcard borrowck_loan_of_postcard ctx st in
+     let* points = list_of_postcard borrowck_point_of_postcard ctx st in
+     let* reference_regions =
+       list_of_postcard borrowck_reference_region_of_postcard ctx st
+     in
+     let* outlives = list_of_postcard borrowck_outlives_of_postcard ctx st in
+     let* mir_locals =
+       list_of_postcard (option_of_postcard usize_of_postcard) ctx st
+     in
+     let* nested_type_regions =
+       list_of_postcard borrowck_type_region_of_postcard ctx st
+     in
+     let* polonius =
+       option_of_postcard body_polonius_facts_of_postcard ctx st
+     in
+     let* call_signatures =
+       list_of_postcard borrowck_call_signature_of_postcard ctx st
+     in
+     let* promoted_constants =
+       list_of_postcard borrowck_promoted_constant_of_postcard ctx st
+     in
+     let* static_constants =
+       list_of_postcard borrowck_static_constant_of_postcard ctx st
+     in
+     let* string_operands =
+       list_of_postcard
+         (triple_of_postcard
+            (pair_of_postcard usize_of_postcard usize_of_postcard)
+            (option_of_postcard usize_of_postcard)
+            usize_of_postcard)
+         ctx st
+     in
+     let* edge_checkpoints =
+       list_of_postcard borrowck_edge_checkpoints_of_postcard ctx st
+     in
+     let* mir_nll_live_locals =
+       list_of_postcard
+         (pair_of_postcard
+            (pair_of_postcard usize_of_postcard usize_of_postcard)
+            (list_of_postcard usize_of_postcard))
+         ctx st
+     in
+     let* mir_allocated_local_order =
+       list_of_postcard
+         (pair_of_postcard
+            (pair_of_postcard usize_of_postcard usize_of_postcard)
+            (list_of_postcard
+               (pair_of_postcard usize_of_postcard bool_of_postcard)))
+         ctx st
+     in
+     let* mir_field_moves =
+       list_of_postcard borrowck_field_move_of_postcard ctx st
+     in
+     let* mir_capture_uses =
+       list_of_postcard borrowck_capture_use_of_postcard ctx st
+     in
+     let* empty_false_unwinds =
+       list_of_postcard borrowck_false_unwind_of_postcard ctx st
+     in
+     let* mir_checkpoint_loop_heads =
+       list_of_postcard
+         (pair_of_postcard usize_of_postcard
+            (list_of_postcard usize_of_postcard))
+         ctx st
+     in
+     Ok
+       ({
+          function_id;
+          unsupported;
+          body_fingerprint;
+          loans;
+          points;
+          reference_regions;
+          outlives;
+          mir_locals;
+          nested_type_regions;
+          polonius;
+          call_signatures;
+          promoted_constants;
+          static_constants;
+          string_operands;
+          edge_checkpoints;
+          mir_nll_live_locals;
+          mir_allocated_local_order;
+          mir_field_moves;
+          mir_capture_uses;
+          empty_false_unwinds;
+          mir_checkpoint_loop_heads;
+        }
+         : body_borrowck_info))
 
-and body_borrowck_info_of_postcard (ctx : of_postcard_ctx)
-  (st : postcard_state) =
-  (combine_error_msgs st __FUNCTION__
-     (let* function_id = fun_decl_id_of_postcard ctx st
-       in
-      let* unsupported = option_of_postcard string_of_postcard ctx st
-       in
-      let* body_fingerprint = string_of_postcard ctx st
-       in
-      let* loans = list_of_postcard borrowck_loan_of_postcard ctx st
-       in
-      let* points = list_of_postcard borrowck_point_of_postcard ctx st
-       in
-      let* reference_regions =
-        list_of_postcard borrowck_reference_region_of_postcard ctx st
-       in
-      let* outlives = list_of_postcard borrowck_outlives_of_postcard ctx st
-       in
-      Ok
-        ({
-           function_id;
-           unsupported;
-           body_fingerprint;
-           loans;
-           points;
-           reference_regions;
-           outlives
-         } : body_borrowck_info)) : (body_borrowck_info, string) result)
-and borrowck_data_of_postcard (ctx : of_postcard_ctx) (st : postcard_state) =
-  (combine_error_msgs st __FUNCTION__
-     (let* schema_version = usize_of_postcard ctx st
-       in
-      let* producer = string_of_postcard ctx st
-       in
-      let* stage = string_of_postcard ctx st
-       in
-      let* bodies = list_of_postcard body_borrowck_info_of_postcard ctx st
-       in Ok ({ schema_version; producer; stage; bodies } : borrowck_data)) :
-  (borrowck_data, string) result)
-and borrowck_loan_of_postcard (ctx : of_postcard_ctx) (st : postcard_state) =
-  (combine_error_msgs st __FUNCTION__
-     (let* id = usize_of_postcard ctx st
-       in
-      let* reserve = borrowck_location_of_postcard ctx st
-       in
-      let* borrowed = local_id_of_postcard ctx st
-       in
-      let* assigned = local_id_of_postcard ctx st
-       in
-      let* is_mutable = bool_of_postcard ctx st
-       in
-      let* region = usize_of_postcard ctx st
-       in
-      Ok
-        ({ id; reserve; borrowed; assigned; is_mutable; region } : borrowck_loan)) :
-  (borrowck_loan, string) result)
-and borrowck_location_of_postcard (ctx : of_postcard_ctx)
-  (st : postcard_state) =
-  (combine_error_msgs st __FUNCTION__
-     (let* block = Ullbc.block_id_of_postcard ctx st
-       in
-      let* statement_index = usize_of_postcard ctx st
-       in Ok ({ block; statement_index } : borrowck_location)) : (borrowck_location,
-                                                                   string)
-                                                                   result)
-and borrowck_outlives_of_postcard (ctx : of_postcard_ctx)
-  (st : postcard_state) =
-  (combine_error_msgs st __FUNCTION__
-     (let* longer = usize_of_postcard ctx st
-       in
-      let* shorter = usize_of_postcard ctx st
-       in Ok ({ longer; shorter } : borrowck_outlives)) : (borrowck_outlives,
-                                                            string) result)
-and borrowck_point_of_postcard (ctx : of_postcard_ctx) (st : postcard_state)
-  =
-  (combine_error_msgs st __FUNCTION__
-     (let* location = borrowck_location_of_postcard ctx st
-       in
-      let* synthetic = bool_of_postcard ctx st
-       in
-      let* before = list_of_postcard usize_of_postcard ctx st
-       in
-      let* after = list_of_postcard usize_of_postcard ctx st
-       in Ok ({ location; synthetic; before; after } : borrowck_point)) :
-  (borrowck_point, string) result)
+and body_polonius_facts_of_postcard (ctx : of_postcard_ctx)
+    (st : postcard_state) : (body_polonius_facts, string) result =
+  combine_error_msgs st __FUNCTION__
+    (let* algorithm = string_of_postcard ctx st in
+     let* mir_body = string_of_postcard ctx st in
+     let* local_regions =
+       list_of_postcard
+         (list_of_postcard (option_of_postcard usize_of_postcard))
+         ctx st
+     in
+     let* loan_regions = list_of_postcard usize_of_postcard ctx st in
+     let* states = list_of_postcard polonius_state_of_postcard ctx st in
+     let* locations = list_of_postcard polonius_mir_point_of_postcard ctx st in
+     let* outlives = list_of_postcard borrowck_outlives_of_postcard ctx st in
+     Ok
+       ({
+          algorithm;
+          mir_body;
+          local_regions;
+          loan_regions;
+          states;
+          locations;
+          outlives;
+        }
+         : body_polonius_facts))
+
+and borrowck_call_arg_region_of_postcard (ctx : of_postcard_ctx)
+    (st : postcard_state) : (borrowck_call_arg_region, string) result =
+  combine_error_msgs st __FUNCTION__
+    (let* region = usize_of_postcard ctx st in
+     let* invariant = bool_of_postcard ctx st in
+     Ok ({ region; invariant } : borrowck_call_arg_region))
+
+and borrowck_call_outlives_of_postcard (ctx : of_postcard_ctx)
+    (st : postcard_state) : (borrowck_call_outlives, string) result =
+  combine_error_msgs st __FUNCTION__
+    (let* from_arg = usize_of_postcard ctx st in
+     let* from_slot = usize_of_postcard ctx st in
+     let* to_arg = option_of_postcard usize_of_postcard ctx st in
+     let* to_slot = usize_of_postcard ctx st in
+     Ok ({ from_arg; from_slot; to_arg; to_slot } : borrowck_call_outlives))
+
+and borrowck_call_signature_of_postcard (ctx : of_postcard_ctx)
+    (st : postcard_state) : (borrowck_call_signature, string) result =
+  combine_error_msgs st __FUNCTION__
+    (let* mir_origin =
+       pair_of_postcard usize_of_postcard usize_of_postcard ctx st
+     in
+     let* source = string_of_postcard ctx st in
+     let* unsupported = option_of_postcard string_of_postcard ctx st in
+     let* inputs =
+       list_of_postcard
+         (list_of_postcard borrowck_call_arg_region_of_postcard)
+         ctx st
+     in
+     let* output = list_of_postcard usize_of_postcard ctx st in
+     let* outlives =
+       list_of_postcard borrowck_call_outlives_of_postcard ctx st
+     in
+     Ok
+       ({ mir_origin; source; unsupported; inputs; output; outlives }
+         : borrowck_call_signature))
+
+and borrowck_capture_use_of_postcard (ctx : of_postcard_ctx)
+    (st : postcard_state) : (borrowck_capture_use, string) result =
+  combine_error_msgs st __FUNCTION__
+    (let* mir_origin =
+       pair_of_postcard usize_of_postcard usize_of_postcard ctx st
+     in
+     let* mir_local = usize_of_postcard ctx st in
+     let* path = list_of_postcard mir_place_step_of_postcard ctx st in
+     let* operand_regions = list_of_postcard usize_of_postcard ctx st in
+     Ok
+       ({ mir_origin; mir_local; path; operand_regions } : borrowck_capture_use))
+
+and borrowck_checkpoint_of_postcard (ctx : of_postcard_ctx)
+    (st : postcard_state) : (borrowck_checkpoint, string) result =
+  combine_error_msgs st __FUNCTION__
+    (let* mir_origin =
+       pair_of_postcard usize_of_postcard usize_of_postcard ctx st
+     in
+     let* before = list_of_postcard usize_of_postcard ctx st in
+     let* terminator = bool_of_postcard ctx st in
+     Ok ({ mir_origin; before; terminator } : borrowck_checkpoint))
+
+and borrowck_data_of_postcard (ctx : of_postcard_ctx) (st : postcard_state) :
+    (borrowck_data, string) result =
+  combine_error_msgs st __FUNCTION__
+    (let* schema_version = usize_of_postcard ctx st in
+     let* producer = string_of_postcard ctx st in
+     let* stage = string_of_postcard ctx st in
+     let* bodies = list_of_postcard body_borrowck_info_of_postcard ctx st in
+     Ok ({ schema_version; producer; stage; bodies } : borrowck_data))
+
+and borrowck_edge_checkpoints_of_postcard (ctx : of_postcard_ctx)
+    (st : postcard_state) : (borrowck_edge_checkpoints, string) result =
+  combine_error_msgs st __FUNCTION__
+    (let* from = Ullbc.block_id_of_postcard ctx st in
+     let* to_ = Ullbc.block_id_of_postcard ctx st in
+     let* points = list_of_postcard borrowck_checkpoint_of_postcard ctx st in
+     Ok ({ from; to_; points } : borrowck_edge_checkpoints))
+
+and borrowck_false_unwind_of_postcard (ctx : of_postcard_ctx)
+    (st : postcard_state) : (borrowck_false_unwind, string) result =
+  combine_error_msgs st __FUNCTION__
+    (let* mir_block = usize_of_postcard ctx st in
+     let* real_target = usize_of_postcard ctx st in
+     let* before = list_of_postcard usize_of_postcard ctx st in
+     let* folded_into = option_of_postcard Ullbc.block_id_of_postcard ctx st in
+     Ok
+       ({ mir_block; real_target; before; folded_into } : borrowck_false_unwind))
+
+and borrowck_field_move_of_postcard (ctx : of_postcard_ctx)
+    (st : postcard_state) : (borrowck_field_move, string) result =
+  combine_error_msgs st __FUNCTION__
+    (let* mir_origin =
+       pair_of_postcard usize_of_postcard usize_of_postcard ctx st
+     in
+     let* mir_local = usize_of_postcard ctx st in
+     let* field_path = list_of_postcard usize_of_postcard ctx st in
+     let* operand_regions = list_of_postcard usize_of_postcard ctx st in
+     let* nll_loans = list_of_postcard usize_of_postcard ctx st in
+     Ok
+       ({ mir_origin; mir_local; field_path; operand_regions; nll_loans }
+         : borrowck_field_move))
+
+and borrowck_loan_of_postcard (ctx : of_postcard_ctx) (st : postcard_state) :
+    (borrowck_loan, string) result =
+  combine_error_msgs st __FUNCTION__
+    (let* id = usize_of_postcard ctx st in
+     let* reserve = borrowck_location_of_postcard ctx st in
+     let* borrowed = local_id_of_postcard ctx st in
+     let* assigned = local_id_of_postcard ctx st in
+     let* is_mutable = bool_of_postcard ctx st in
+     let* region = usize_of_postcard ctx st in
+     Ok
+       ({ id; reserve; borrowed; assigned; is_mutable; region } : borrowck_loan))
+
+and borrowck_location_of_postcard (ctx : of_postcard_ctx) (st : postcard_state)
+    : (borrowck_location, string) result =
+  combine_error_msgs st __FUNCTION__
+    (let* block = Ullbc.block_id_of_postcard ctx st in
+     let* statement_index = usize_of_postcard ctx st in
+     Ok ({ block; statement_index } : borrowck_location))
+
+and borrowck_outlives_of_postcard (ctx : of_postcard_ctx) (st : postcard_state)
+    : (borrowck_outlives, string) result =
+  combine_error_msgs st __FUNCTION__
+    (let* longer = usize_of_postcard ctx st in
+     let* shorter = usize_of_postcard ctx st in
+     Ok ({ longer; shorter } : borrowck_outlives))
+
+and borrowck_point_of_postcard (ctx : of_postcard_ctx) (st : postcard_state) :
+    (borrowck_point, string) result =
+  combine_error_msgs st __FUNCTION__
+    (let* location = borrowck_location_of_postcard ctx st in
+     let* synthetic = bool_of_postcard ctx st in
+     let* before = list_of_postcard usize_of_postcard ctx st in
+     let* after = list_of_postcard usize_of_postcard ctx st in
+     let* mir_origin =
+       option_of_postcard
+         (pair_of_postcard usize_of_postcard usize_of_postcard)
+         ctx st
+     in
+     let* mir_goto_target = option_of_postcard usize_of_postcard ctx st in
+     let* polonius = option_of_postcard polonius_point_of_postcard ctx st in
+     let* erased_reads_before = list_of_postcard local_id_of_postcard ctx st in
+     let* erased_local_reads =
+       list_of_postcard erased_local_read_of_postcard ctx st
+     in
+     let* activates = list_of_postcard usize_of_postcard ctx st in
+     let* pointer_metadata =
+       option_of_postcard mir_pointer_metadata_of_postcard ctx st
+     in
+     Ok
+       ({
+          location;
+          synthetic;
+          before;
+          after;
+          mir_origin;
+          mir_goto_target;
+          polonius;
+          erased_reads_before;
+          erased_local_reads;
+          activates;
+          pointer_metadata;
+        }
+         : borrowck_point))
+
+and borrowck_promoted_constant_of_postcard (ctx : of_postcard_ctx)
+    (st : postcard_state) : (borrowck_promoted_constant, string) result =
+  combine_error_msgs st __FUNCTION__
+    (let* mir_origin =
+       pair_of_postcard usize_of_postcard usize_of_postcard ctx st
+     in
+     let* global = global_decl_id_of_postcard ctx st in
+     let* promoted = usize_of_postcard ctx st in
+     let* regions = list_of_postcard usize_of_postcard ctx st in
+     Ok ({ mir_origin; global; promoted; regions } : borrowck_promoted_constant))
+
 and borrowck_reference_region_of_postcard (ctx : of_postcard_ctx)
-  (st : postcard_state) =
-  (combine_error_msgs st __FUNCTION__
-     (let* local = local_id_of_postcard ctx st
-       in
-      let* region = usize_of_postcard ctx st
-       in Ok ({ local; region } : borrowck_reference_region)) : (borrowck_reference_region,
-                                                                  string)
-                                                                  result)
+    (st : postcard_state) : (borrowck_reference_region, string) result =
+  combine_error_msgs st __FUNCTION__
+    (let* local = local_id_of_postcard ctx st in
+     let* region = usize_of_postcard ctx st in
+     Ok ({ local; region } : borrowck_reference_region))
+
+and borrowck_static_constant_of_postcard (ctx : of_postcard_ctx)
+    (st : postcard_state) : (borrowck_static_constant, string) result =
+  combine_error_msgs st __FUNCTION__
+    (let* mir_origin =
+       pair_of_postcard usize_of_postcard usize_of_postcard ctx st
+     in
+     let* global = global_decl_id_of_postcard ctx st in
+     let* regions = list_of_postcard usize_of_postcard ctx st in
+     Ok ({ mir_origin; global; regions } : borrowck_static_constant))
+
+and borrowck_type_region_of_postcard (ctx : of_postcard_ctx)
+    (st : postcard_state) : (borrowck_type_region, string) result =
+  combine_error_msgs st __FUNCTION__
+    (let* local = local_id_of_postcard ctx st in
+     let* type_arguments = list_of_postcard usize_of_postcard ctx st in
+     let* region_argument = usize_of_postcard ctx st in
+     let* region = usize_of_postcard ctx st in
+     Ok
+       ({ local; type_arguments; region_argument; region }
+         : borrowck_type_region))
 
 and cli_options_of_postcard (ctx : of_postcard_ctx) (st : postcard_state) :
     (cli_options, string) result =
   combine_error_msgs st __FUNCTION__
     (let* ullbc = bool_of_postcard ctx st in
      let* export_borrowck = bool_of_postcard ctx st in
-        let* precise_drops = bool_of_postcard ctx st in
+     let* export_polonius = bool_of_postcard ctx st in
+     let* precise_drops = bool_of_postcard ctx st in
      let* mir = option_of_postcard mir_level_of_postcard ctx st in
      let* rustc_args = list_of_postcard string_of_postcard ctx st in
      let* targets = list_of_postcard string_of_postcard ctx st in
@@ -2012,7 +2249,8 @@ and cli_options_of_postcard (ctx : of_postcard_ctx) (st : postcard_state) :
      Ok
        ({
           ullbc;
-             export_borrowck;
+          export_borrowck;
+          export_polonius;
           precise_drops;
           mir;
           rustc_args;
@@ -2164,6 +2402,36 @@ and discriminator_of_postcard (ctx : of_postcard_ctx) (st : postcard_state) :
          Ok (Branch (offset, int_ty, children, fallback))
      | _ -> Error ("unknown enum variant tag: " ^ string_of_int __tag))
 
+and erased_local_read_of_postcard (ctx : of_postcard_ctx) (st : postcard_state)
+    : (erased_local_read, string) result =
+  combine_error_msgs st __FUNCTION__
+    (let* mir_origin =
+       pair_of_postcard usize_of_postcard usize_of_postcard ctx st
+     in
+     let* mir_local = usize_of_postcard ctx st in
+     let* local = option_of_postcard local_id_of_postcard ctx st in
+     let* projections =
+       list_of_postcard erased_place_projection_of_postcard ctx st
+     in
+     let* before = list_of_postcard usize_of_postcard ctx st in
+     let* is_place_mention = bool_of_postcard ctx st in
+     Ok
+       ({ mir_origin; mir_local; local; projections; before; is_place_mention }
+         : erased_local_read))
+
+and erased_place_projection_of_postcard (ctx : of_postcard_ctx)
+    (st : postcard_state) : (erased_place_projection, string) result =
+  combine_error_msgs st __FUNCTION__
+    (let* __tag = int_of_postcard ctx st in
+     match __tag with
+     | 0 -> Ok ErasedReadDeref
+     | 1 ->
+         let* type_id = type_decl_id_of_postcard ctx st in
+         let* variant = option_of_postcard variant_id_of_postcard ctx st in
+         let* field = field_id_of_postcard ctx st in
+         Ok (ErasedReadAdtField (type_id, variant, field))
+     | _ -> Error ("unknown enum variant tag: " ^ string_of_int __tag))
+
 and error_of_postcard (ctx : of_postcard_ctx) (st : postcard_state) :
     (error, string) result =
   combine_error_msgs st __FUNCTION__
@@ -2238,7 +2506,8 @@ and fun_specs_of_postcard (ctx : of_postcard_ctx) (st : postcard_state) :
   combine_error_msgs st __FUNCTION__
     (let* preconditions = list_of_postcard spec_closure_of_postcard ctx st in
      let* postconditions = list_of_postcard spec_closure_of_postcard ctx st in
-     Ok ({ preconditions; postconditions } : fun_specs))
+     let* trusted = bool_of_postcard ctx st in
+     Ok ({ preconditions; postconditions; trusted } : fun_specs))
 
 and g_declaration_group_of_postcard :
     'a0.
@@ -2474,6 +2743,44 @@ and mir_level_of_postcard (ctx : of_postcard_ctx) (st : postcard_state) :
      | 3 -> Ok Optimized
      | _ -> Error ("unknown enum variant tag: " ^ string_of_int __tag))
 
+and mir_place_step_of_postcard (ctx : of_postcard_ctx) (st : postcard_state) :
+    (mir_place_step, string) result =
+  combine_error_msgs st __FUNCTION__
+    (let* __tag = int_of_postcard ctx st in
+     match __tag with
+     | 0 -> Ok MirPlaceDeref
+     | 1 ->
+         let* x_0 = usize_of_postcard ctx st in
+         Ok (MirPlaceField x_0)
+     | 2 ->
+         let* x_0 = usize_of_postcard ctx st in
+         Ok (MirPlaceDowncast x_0)
+     | 3 ->
+         let* x_0 = usize_of_postcard ctx st in
+         Ok (MirPlaceIndex x_0)
+     | 4 ->
+         let* offset = u64_of_postcard ctx st in
+         let* min_length = u64_of_postcard ctx st in
+         let* from_end = bool_of_postcard ctx st in
+         Ok (MirPlaceConstantIndex (offset, min_length, from_end))
+     | 5 ->
+         let* from = u64_of_postcard ctx st in
+         let* to_ = u64_of_postcard ctx st in
+         let* from_end = bool_of_postcard ctx st in
+         Ok (MirPlaceSubslice (from, to_, from_end))
+     | _ -> Error ("unknown enum variant tag: " ^ string_of_int __tag))
+
+and mir_pointer_metadata_of_postcard (ctx : of_postcard_ctx)
+    (st : postcard_state) : (mir_pointer_metadata, string) result =
+  combine_error_msgs st __FUNCTION__
+    (let* __tag = int_of_postcard ctx st in
+     match __tag with
+     | 0 -> Ok FakeRawPointer
+     | 1 -> Ok CopyPointer
+     | 2 -> Ok MovePointer
+     | 3 -> Ok SizedAssociatedBorrow
+     | _ -> Error ("unknown enum variant tag: " ^ string_of_int __tag))
+
 and monomorphize_mut_of_postcard (ctx : of_postcard_ctx) (st : postcard_state) :
     (monomorphize_mut, string) result =
   combine_error_msgs st __FUNCTION__
@@ -2482,6 +2789,38 @@ and monomorphize_mut_of_postcard (ctx : of_postcard_ctx) (st : postcard_state) :
      | 0 -> Ok All
      | 1 -> Ok ExceptTypes
      | _ -> Error ("unknown enum variant tag: " ^ string_of_int __tag))
+
+and polonius_mir_point_of_postcard (ctx : of_postcard_ctx) (st : postcard_state)
+    : (polonius_mir_point, string) result =
+  combine_error_msgs st __FUNCTION__
+    (let* mir_origin =
+       pair_of_postcard usize_of_postcard usize_of_postcard ctx st
+     in
+     let* start = usize_of_postcard ctx st in
+     let* mid = usize_of_postcard ctx st in
+     Ok ({ mir_origin; start; mid } : polonius_mir_point))
+
+and polonius_point_of_postcard (ctx : of_postcard_ctx) (st : postcard_state) :
+    (polonius_point, string) result =
+  combine_error_msgs st __FUNCTION__
+    (let* start = usize_of_postcard ctx st in
+     let* mid = usize_of_postcard ctx st in
+     Ok ({ start; mid } : polonius_point))
+
+and polonius_state_of_postcard (ctx : of_postcard_ctx) (st : postcard_state) :
+    (polonius_state, string) result =
+  combine_error_msgs st __FUNCTION__
+    (let* borrows_scope = list_of_postcard usize_of_postcard ctx st in
+     let* origin_live = list_of_postcard usize_of_postcard ctx st in
+     let* loans_live = list_of_postcard usize_of_postcard ctx st in
+     let* origin_contains_loan =
+       list_of_postcard
+         (pair_of_postcard usize_of_postcard usize_of_postcard)
+         ctx st
+     in
+     Ok
+       ({ borrows_scope; origin_live; loans_live; origin_contains_loan }
+         : polonius_state))
 
 and preset_of_postcard (ctx : of_postcard_ctx) (st : postcard_state) :
     (preset, string) result =
@@ -2759,7 +3098,7 @@ and translated_crate_of_postcard (ctx : of_postcard_ctx) (st : postcard_state) :
          ctx st
      in
      let* borrowck = option_of_postcard borrowck_data_of_postcard ctx st in
-        let* global_decls =
+     let* global_decls =
        (fun ctx st ->
          Result.map GlobalDeclId.map_of_indexed_list
            (opt_indexed_map_of_postcard global_decl_id_of_postcard
@@ -2810,7 +3149,7 @@ and translated_crate_of_postcard (ctx : of_postcard_ctx) (st : postcard_state) :
           short_names;
           type_decls;
           fun_decls;
-             borrowck;
+          borrowck;
           global_decls;
           trait_decls;
           trait_impls;
