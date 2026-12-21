@@ -15,7 +15,7 @@ from railroad import render as render_railroad
 
 ROOT = Path(__file__).resolve().parent
 GRAMMAR = json.loads((ROOT/'grammar.json').read_text())
-EXTERNAL = {'IDENTIFIER', 'Type', 'Literal', 'Path', 'TUPLE_INDEX'}
+EXTERNAL = {'IDENTIFIER', 'Type', 'Literal', 'Path', 'TUPLE_INDEX', 'RustLoop'}
 
 
 def destination(name):

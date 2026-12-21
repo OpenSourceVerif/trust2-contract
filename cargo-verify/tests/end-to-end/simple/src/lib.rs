@@ -93,3 +93,38 @@ pub fn clamp_nonneg(x: i32) -> i32 {
 pub fn use_clamp_contract(x: i32) -> i32 {
     clamp_nonneg(x)
 }
+
+#[precondition(x <= 10)]
+#[allow(
+    clippy::never_loop,
+    reason = "exercise the invariant at the head of an acyclic loop"
+)]
+pub fn check_loop_head(x: u32) -> u32 {
+    let value = x;
+    loop_invariant! {
+        [let head = value; head == x; head <= 10;]
+        loop {
+            break;
+        }
+    }
+    value
+}
+
+#[precondition(x <= 10; let next = x + 1; next <= 11;)]
+#[postcondition(|result| let actual = result; actual == x + 1; let bound = actual; bound <= 11;)]
+pub fn increment_with_bindings(x: u32) -> u32 {
+    x + 1
+}
+
+#[precondition(let both = a && b; both)]
+#[postcondition(|r| let both = a && b; r == both; r)]
+pub fn boolean_bindings(a: bool, b: bool) -> bool {
+    let result = a && b;
+    loop_invariant! {
+        [let both = a && b; both; result == both]
+        while !result {
+            return false;
+        }
+    }
+    result
+}

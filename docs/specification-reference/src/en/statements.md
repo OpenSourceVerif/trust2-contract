@@ -4,7 +4,7 @@
 
 Statement annotations express conditions at a particular point in a function body.
 
-{{#syntax ContractStatement Lemma LemmaParameters Apply Instantiation}}
+{{#syntax ContractStatement LoopInvariant Lemma LemmaParameters Apply Instantiation}}
 
 {{#rule contract.statement.intro}}
 
@@ -44,6 +44,28 @@ pub fn nonnegative(x: i32) -> i32 {
     x
 }
 ```
+
+## Loop invariants
+
+```rust,ignore
+use trust2_contract::prelude::*;
+
+#[precondition(n <= 10)]
+pub fn count(n: u32) -> u32 {
+    let mut i = 0;
+    loop_invariant! {
+        [i <= n; i <= 10;]
+        while i < n {
+            i += 1;
+        }
+    }
+    i
+}
+```
+
+`loop_invariant!` wraps a `loop` or a `while` with a Boolean guard. Its clauses can read values in scope at the loop head. The macro combines them with `&&` in source order and accepts a trailing semicolon. The invariant precedes evaluation of the `while` guard, including on first entry and after `continue`. Each nested loop has its own annotation.
+
+Charon preserves the loop-head specification and its captures in LLBC. A loop with no back edge keeps an entry assertion. WhyML receives an `invariant` clause. Loop termination requires a separate variant.
 
 {{#rule contract.statement.boundary}}
 

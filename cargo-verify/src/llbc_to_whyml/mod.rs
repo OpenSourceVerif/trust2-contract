@@ -124,7 +124,20 @@ pub fn format_mlw_file(whyml_file: &MlwFile) -> String {
     let arena = Bump::new();
     let mut doc = Doc::new();
     mlw_printer::pp_mlw_file(None, &mut doc, &arena, whyml_file);
-    doc.display(&FormattingOptions::default()).to_string()
+    // why3-ptree 0.4 prints the plural keyword for unnamed loop invariants.
+    let text = doc.display(&FormattingOptions::default()).to_string();
+    let mut output = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        let clause = line.trim_start();
+        if let Some(rest) = clause.strip_prefix("invariants {") {
+            output.push_str(&line[..line.len() - clause.len()]);
+            output.push_str("invariant {");
+            output.push_str(rest);
+        } else {
+            output.push_str(line);
+        }
+    }
+    output
 }
 
 /// 把 WhyML 语法树格式化后写入文件。

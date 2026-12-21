@@ -207,6 +207,7 @@ enum SpecCallKind {
     Trusted,
     Assert,
     Assume,
+    LoopInvariant,
     ForAll,
     Exists,
 }
@@ -391,6 +392,7 @@ fn recognize_spec_call(tcx: TyCtxt<'_>, def_id: DefId) -> Option<SpecCallKind> {
         "trusted" => Some(SpecCallKind::Trusted),
         "contract_assert" => Some(SpecCallKind::Assert),
         "contract_assume" => Some(SpecCallKind::Assume),
+        "loop_invariant" => Some(SpecCallKind::LoopInvariant),
         "forall" => Some(SpecCallKind::ForAll),
         "exists" => Some(SpecCallKind::Exists),
         _ => None,
@@ -648,6 +650,7 @@ fn process_spec_mir_promoted<'tcx>(tcx: TyCtxt<'tcx>, def_id: LocalDefId, body: 
                         | SpecCallKind::Trusted
                         | SpecCallKind::Assert
                         | SpecCallKind::Assume
+                        | SpecCallKind::LoopInvariant
                 )
             ) {
                 tcx.dcx().span_err(
@@ -852,7 +855,7 @@ fn process_host_mir_promoted<'tcx>(
                 SpecCallKind::Precondition | SpecCallKind::Postcondition | SpecCallKind::Trusted
             ) | (
                 SpecCallKind::Anchor,
-                SpecCallKind::Assert | SpecCallKind::Assume
+                SpecCallKind::Assert | SpecCallKind::Assume | SpecCallKind::LoopInvariant
             )
         );
         if !valid_pair {
@@ -902,13 +905,14 @@ fn process_host_mir_promoted<'tcx>(
                     _ => unreachable!(),
                 }
             }
-            SpecCallKind::Assert | SpecCallKind::Assume => {
+            SpecCallKind::Assert | SpecCallKind::Assume | SpecCallKind::LoopInvariant => {
                 let anchor_id = next_anchor;
                 next_anchor += 1;
-                let kind = if spec_call_kind == SpecCallKind::Assert {
-                    ContractAssertKind::Assert
-                } else {
-                    ContractAssertKind::Assume
+                let kind = match spec_call_kind {
+                    SpecCallKind::Assert => ContractAssertKind::Assert,
+                    SpecCallKind::Assume => ContractAssertKind::Assume,
+                    SpecCallKind::LoopInvariant => ContractAssertKind::LoopInvariant,
+                    _ => unreachable!(),
                 };
                 if let TerminatorKind::Call { args, .. } =
                     &mut body.basic_blocks_mut()[bb_entry].terminator_mut().kind

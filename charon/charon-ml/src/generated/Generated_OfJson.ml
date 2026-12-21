@@ -506,6 +506,7 @@ and contract_assert_kind_of_json (ctx : of_json_ctx) (js : json) :
     (match js with
     | `String "Assert" -> Ok CAssert
     | `String "Assume" -> Ok CAssume
+    | `String "LoopInvariant" -> Ok LoopInvariant
     | _ -> Error "")
 
 and copy_non_overlapping_of_json (ctx : of_json_ctx) (js : json) :

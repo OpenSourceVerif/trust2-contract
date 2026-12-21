@@ -149,13 +149,15 @@ pub struct MirCapture {
     pub issue: Option<MirLegalityIssue>,
 }
 
-/// Assertion vs assumption flavor for an inline contract statement.
+/// Kind of inline specification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MirAssertKind {
     /// `contract_assert!(...)`: checked obligation.
     Assert,
     /// `contract_assume!(...)`: assumed hypothesis.
     Assume,
+    /// `loop_invariant!` annotation.
+    LoopInvariant,
 }
 
 impl From<ContractAssertKind> for MirAssertKind {
@@ -163,6 +165,7 @@ impl From<ContractAssertKind> for MirAssertKind {
         match kind {
             ContractAssertKind::Assert => Self::Assert,
             ContractAssertKind::Assume => Self::Assume,
+            ContractAssertKind::LoopInvariant => Self::LoopInvariant,
         }
     }
 }

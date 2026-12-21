@@ -11,7 +11,8 @@
 The condition may refer to the function's parameters, a method receiver, and other names visible at the definition. It does not bind a return value. Multiple precondition attributes require all of their conditions to hold.
 
 
-A single attribute can contain a list, as in `#[precondition(P; Q;)]`. The macro combines the conditions with `&&` in source order. The trailing semicolon is optional.
+A single attribute can contain a list, as in `#[precondition(P; Q;)]`. The macro combines the conditions with `&&` in source order. The trailing semicolon is optional. A list can also define [local bindings](expressions.md#bindings-in-condition-lists).
+
 ## Example
 
 ```rust,ignore

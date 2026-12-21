@@ -24,7 +24,7 @@
     "chapter": "invariants.md"
   },
   "ContractStatement": {
-    "definition": "Assertion | Assumption | Apply | Instantiation",
+    "definition": "Assertion | Assumption | Apply | Instantiation | LoopInvariant",
     "chapter": "statements.md"
   },
   "Condition": {
@@ -92,7 +92,7 @@
     "chapter": "quantifiers.md"
   },
   "ConditionList": {
-    "definition": "Condition (\";\" Condition)* \";\"?",
+    "definition": "(LetBinding \";\" | Condition \";\")* Condition \";\"?",
     "chapter": "expressions.md"
   },
   "Instantiation": {
@@ -114,5 +114,13 @@
   "SpecParameters": {
     "definition": "IDENTIFIER \":\" Type (\",\" IDENTIFIER \":\" Type)* \",\"?",
     "chapter": "function-contracts.md"
+  },
+  "LoopInvariant": {
+    "definition": "\"loop_invariant\" \"!\" \"{\" \"[\" ConditionList \"]\" RustLoop \"}\"",
+    "chapter": "statements.md"
+  },
+  "LetBinding": {
+    "definition": "\"let\" IDENTIFIER \"=\" Expr",
+    "chapter": "expressions.md"
   }
 }

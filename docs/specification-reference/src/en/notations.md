@@ -17,6 +17,7 @@ The following names in the grammar refer to Rust syntax:
 | `Literal` | Literal expression | `true`, `16`, `0u8` |
 | `Path` | Expression path | `x`, `u8::MAX` |
 | `TUPLE_INDEX` | Tuple-field index | `0` in `pair.0` |
+- `RustLoop` is a Rust `while` with a Boolean guard or a `loop` expression.
 
 Names introduced by bindings follow Rust scope rules. In a postcondition, `result` is an ordinary parameter name; another identifier may be used instead. In a type invariant, `self` refers to the value whose invariant is being described.
 
