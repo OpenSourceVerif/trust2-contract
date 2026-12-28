@@ -4,10 +4,10 @@ use syn::{
     parse::{Parse, ParseStream},
 };
 
-struct AnnotatedLoop {
+pub(crate) struct AnnotatedLoop {
     #[cfg_attr(not(feature = "verify"), allow(dead_code))]
-    conditions: Tokens,
-    loop_expr: Expr,
+    pub(crate) conditions: Tokens,
+    pub(crate) loop_expr: Expr,
 }
 
 impl Parse for AnnotatedLoop {
