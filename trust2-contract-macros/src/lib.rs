@@ -81,6 +81,14 @@ pub fn logic(attr: TokenStream, item: TokenStream) -> TokenStream {
         .into()
 }
 
+/// Declare an uninterpreted logic function available only in specifications.
+#[proc_macro]
+pub fn uninterpreted(input: TokenStream) -> TokenStream {
+    logic::expand_uninterpreted(input.into())
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
 mod spec;
 
 /// Give a forwarding function a trusted contract for an existing implementation.

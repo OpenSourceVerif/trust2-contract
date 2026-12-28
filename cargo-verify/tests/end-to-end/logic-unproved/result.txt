@@ -1,0 +1,8 @@
+exit status: ExitStatus(unix_wait_status(256))
+
+[logic_unproved]
+max2''_logic_unproved: ✅
+max3''_logic_unproved: ✅
+unproved_digest_equality''_logic_unproved: ❌
+wrong_max3''_logic_unproved: ❌
+

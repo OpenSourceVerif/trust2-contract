@@ -4,7 +4,7 @@
 
 Logic expressions form the conditions used in contracts, statement annotations, and type invariants. They use Rust expressions together with quantifiers, implication, and an old-state marker.
 
-{{#syntax Condition ConditionList Expr Arguments Field UnaryOp BinaryOp LogicFunction LetBinding}}
+{{#syntax Condition ConditionList Expr Arguments Field UnaryOp BinaryOp LogicFunction UninterpretedLogic LetBinding}}
 
 {{#rule contract.expression.intro}}
 
@@ -109,10 +109,36 @@ pub fn larger(a: i32, b: i32) -> i32 {
     if a > b { a } else { b }
 }
 
-#[postcondition(|r| r == larger(x, y))]
-pub fn choose(x: i32, y: i32) -> i32 {
-    if x < y { y } else { x }
+#[logic]
+pub fn largest3(a: i32, b: i32, c: i32) -> i32 {
+    let m = larger(a, b);
+    larger(m, c)
+}
+
+#[postcondition(|r| r == largest3(x, y, z))]
+pub fn choose(x: i32, y: i32, z: i32) -> i32 {
+    let first = if x > y { x } else { y };
+    if first > z { first } else { z }
 }
 ```
 
-Use fixed-width integers, `bool` or `char` for parameters and the return type. The body consists of one expression over parameters and literals, using comparisons, Boolean operators, addition, subtraction, multiplication and `if/else`. Writes, external state and function calls are rejected. Integer arithmetic still requires overflow proofs.
+Use fixed-width integers, `bool`, or `char` for parameters and the return type. The body consists of zero or more immutable `let` bindings (with optional scalar type annotations) followed by a pure expression over parameters, local bindings, and literals, using comparisons, Boolean operators, arithmetic and bitwise operators, `if`/`else`, and non-recursive calls to other defined `#[logic]` functions. Writes, external state, calls to non-logic functions, and direct or mutual recursion are rejected. Integer arithmetic still requires overflow and division-by-zero proofs.
+
+`uninterpreted!` declares a pure logic function without a body for use in specifications only:
+
+```rust,ignore
+use trust2_contract::prelude::*;
+
+uninterpreted! {
+    pub fn digest(x: i32) -> i32;
+}
+
+#[precondition(x == y)]
+#[postcondition(|r| digest(r) == digest(y))]
+pub fn preserve_digest(x: i32, y: i32) -> i32 {
+    let _ = y;
+    x
+}
+```
+
+The backend emits an uninterpreted Why3 `function` declaration, so specifications may rely on congruence (`x == y` implies `digest(x) == digest(y)`) and quantifiers over it, while calls from executable code are rejected. Ordinary builds erase `uninterpreted!` declarations.

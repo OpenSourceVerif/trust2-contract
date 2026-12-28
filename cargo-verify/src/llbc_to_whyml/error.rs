@@ -29,6 +29,9 @@ pub enum Error {
     VariadicFunc,
     TrustedSignature,
     TrustedRecursive,
+    RecursiveLogic,
+    NonLogicCallInLogic(String),
+    UninterpretedCallInExec(String),
 }
 
 impl error::Error for Error {}
@@ -73,6 +76,24 @@ impl Display for Error {
                 write!(
                     f,
                     "`#[trusted]` is not supported in a recursive function group"
+                )
+            }
+            Error::RecursiveLogic => {
+                write!(
+                    f,
+                    "`#[logic]` is not supported in a recursive function group"
+                )
+            }
+            Error::NonLogicCallInLogic(callee) => {
+                write!(
+                    f,
+                    "`#[logic]` function may only call defined `#[logic]` functions, found `{callee}`"
+                )
+            }
+            Error::UninterpretedCallInExec(callee) => {
+                write!(
+                    f,
+                    "uninterpreted logic function `{callee}` may only be called in specifications"
                 )
             }
         }

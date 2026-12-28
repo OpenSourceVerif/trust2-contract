@@ -11,10 +11,13 @@ use crate::llbc_to_whyml::{
 
 use charon_lib::{
     ast::{
-        Attribute, Body, DeclarationGroup, FunDeclId, FunSpecs, GDeclarationGroup, GlobalDeclId,
-        IntTy, ItemSource, LiteralTy, LocalId, SpecClosure, TyKind, TypeId, UIntTy,
+        Attribute, Body, DeclarationGroup, FnOperand, FnPtrKind, FunDeclId, FunId, FunSpecs,
+        GDeclarationGroup, GlobalDeclId, IntTy, ItemSource, LiteralTy, LocalId, SpecClosure,
+        TyKind, TypeId, UIntTy,
     },
-    llbc_ast::ExprBody,
+    formatter::FmtCtx,
+    llbc_ast::{Block, ExprBody, StatementKind, Switch},
+    pretty::FmtWithCtx,
 };
 
 use itertools::Itertools;
@@ -32,6 +35,93 @@ use why3_ptree::{
 };
 
 impl<'a> Ctx<'a> {
+    fn is_logic_func(&self, func_decl_id: FunDeclId) -> bool {
+        self.crate_.fun_decls[func_decl_id]
+            .item_meta
+            .attr_info
+            .attributes
+            .iter()
+            .any(|a| matches!(a, Attribute::Unknown(attr) if attr.path == "trust2::logic"))
+    }
+
+    fn is_uninterpreted_logic_func(&self, func_decl_id: FunDeclId) -> bool {
+        self.is_logic_func(func_decl_id) && self.crate_.fun_decls[func_decl_id].specs.trusted
+    }
+
+    fn validate_body_calls(&self, block: &Block, in_logic_body: bool) -> Result<()> {
+        for stmt in &block.statements {
+            match &stmt.kind {
+                StatementKind::Call { call, .. } => match &call.func {
+                    FnOperand::Regular(fn_ptr) => match &*fn_ptr.kind {
+                        FnPtrKind::Fun(FunId::Regular(callee_id)) => {
+                            if in_logic_body {
+                                if !self.is_logic_func(*callee_id)
+                                    || self.is_uninterpreted_logic_func(*callee_id)
+                                {
+                                    let name = format!(
+                                        "{}",
+                                        self.crate_.fun_decls[*callee_id]
+                                            .item_meta
+                                            .name
+                                            .with_ctx(&FmtCtx::new())
+                                    );
+                                    return Err(Error::NonLogicCallInLogic(name));
+                                }
+                            } else if self.is_uninterpreted_logic_func(*callee_id) {
+                                let name = format!(
+                                    "{}",
+                                    self.crate_.fun_decls[*callee_id]
+                                        .item_meta
+                                        .name
+                                        .with_ctx(&FmtCtx::new())
+                                );
+                                return Err(Error::UninterpretedCallInExec(name));
+                            }
+                        }
+                        _ if in_logic_body => {
+                            return Err(Error::NonLogicCallInLogic(format!(
+                                "{}",
+                                fn_ptr.with_ctx(&FmtCtx::new())
+                            )));
+                        }
+                        _ => {}
+                    },
+                    FnOperand::Dynamic(_) if in_logic_body => {
+                        return Err(Error::NonLogicCallInLogic(
+                            "dynamic function pointer".to_string(),
+                        ));
+                    }
+                    FnOperand::Dynamic(_) => {}
+                },
+                StatementKind::Switch(switch) => match switch {
+                    Switch::If(_, then_block, else_block) => {
+                        self.validate_body_calls(then_block, in_logic_body)?;
+                        self.validate_body_calls(else_block, in_logic_body)?;
+                    }
+                    Switch::SwitchInt(_, _, arms, otherwise) => {
+                        for (_, arm_block) in arms {
+                            self.validate_body_calls(arm_block, in_logic_body)?;
+                        }
+                        self.validate_body_calls(otherwise, in_logic_body)?;
+                    }
+                    Switch::Match(_, arms, otherwise) => {
+                        for (_, arm_block) in arms {
+                            self.validate_body_calls(arm_block, in_logic_body)?;
+                        }
+                        if let Some(otherwise) = otherwise {
+                            self.validate_body_calls(otherwise, in_logic_body)?;
+                        }
+                    }
+                },
+                StatementKind::Loop(loop_block) => {
+                    self.validate_body_calls(loop_block, in_logic_body)?;
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
     /// 翻译一个函数声明。
     ///
     /// trait 声明中的方法与 `unsafe` 函数（见代码中的 hack）会被跳过；
@@ -183,6 +273,7 @@ impl<'a> Ctx<'a> {
                     if func_decl.specs.trusted {
                         return Ok((params, specs, None));
                     }
+                    self_.validate_body_calls(&body.body, self_.is_logic_func(func_decl_id))?;
                     let body_expr = self_.translate_block_to_expr(&body.body)?;
                     let local_idents = self_.locals_stack.last().unwrap();
                     let body_expr = local_idents
@@ -257,12 +348,7 @@ impl<'a> Ctx<'a> {
                 }
                 Body::Error(..) => unreachable!(),
             };
-            let logic = func_decl
-                .item_meta
-                .attr_info
-                .attributes
-                .iter()
-                .any(|a| matches!(a, Attribute::Unknown(attr) if attr.path == "trust2::logic"));
+            let logic = self_.is_logic_func(func_decl_id);
             let item_pos = self_.span_pos(func_decl.item_meta.span);
             let mut item_ident = translate_ident(names.item_ident.as_str().into());
             item_ident.loc = item_pos;
@@ -332,6 +418,21 @@ impl<'a> Ctx<'a> {
                     else {
                         return Ok(());
                     };
+                    if body.is_none() && kind == RsKind::Func {
+                        self_.push_decl(Decl::Logic(Box::new([ptree::LogicDecl {
+                            loc,
+                            ident,
+                            params: params
+                                .into_iter()
+                                .map(|param| {
+                                    ptree::Param(param.0, param.1, param.2, param.3.unwrap())
+                                })
+                                .collect(),
+                            r#type: Some(ret_type),
+                            def: None,
+                        }])));
+                        return Ok(());
+                    }
                     self_.push_decl(Decl::Let(
                         ident,
                         ghost,
@@ -376,6 +477,9 @@ impl<'a> Ctx<'a> {
                         .any(|&id| self_.crate_.fun_decls[id].specs.trusted)
                     {
                         return Err(Error::TrustedRecursive);
+                    }
+                    if func_decl_ids.iter().any(|&id| self_.is_logic_func(id)) {
+                        return Err(Error::RecursiveLogic);
                     }
                     let mut func_decls = Vec::new();
                     for &func_decl_id in func_decl_ids {
