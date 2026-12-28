@@ -4,7 +4,7 @@
 
 逻辑表达式构成契约、语句标注和类型不变式中的条件。它们使用 Rust 表达式，并扩展了量词、蕴含和旧状态标记。
 
-{{#syntax Condition ConditionList Expr Arguments Field UnaryOp BinaryOp LogicFunction LetBinding}}
+{{#syntax Condition ConditionList Expr Arguments Field UnaryOp BinaryOp LogicFunction UninterpretedLogic LetBinding}}
 
 {{#rule contract.expression.intro}}
 
@@ -108,10 +108,36 @@ pub fn larger(a: i32, b: i32) -> i32 {
     if a > b { a } else { b }
 }
 
-#[postcondition(|r| r == larger(x, y))]
-pub fn choose(x: i32, y: i32) -> i32 {
-    if x < y { y } else { x }
+#[logic]
+pub fn largest3(a: i32, b: i32, c: i32) -> i32 {
+    let m = larger(a, b);
+    larger(m, c)
+}
+
+#[postcondition(|r| r == largest3(x, y, z))]
+pub fn choose(x: i32, y: i32, z: i32) -> i32 {
+    let first = if x > y { x } else { y };
+    if first > z { first } else { z }
 }
 ```
 
-参数和返回值可以是定宽整数、`bool` 或 `char`。函数体只包含一个由参数、字面量、比较、布尔运算、加减乘和 `if/else` 组成的表达式。禁止写入、读取外部状态和调用其他函数。整数运算仍需证明不会溢出。
+参数和返回值可以是定宽整数、`bool` 或 `char`。函数体由零条或多条不可变 `let` 绑定（可带标量类型标注）及末尾的纯表达式组成，可使用参数、局部绑定、字面量、比较、布尔运算、算术与位运算、`if`/`else` 以及对其他已定义 `#[logic]` 函数的非递归调用。禁止写入、读取外部状态、调用非逻辑函数以及直接或互递归。整数运算仍需证明不会溢出或除零。
+
+`uninterpreted!` 声明一个无函数体、仅可在规约中使用的未解释纯逻辑函数：
+
+```rust,ignore
+use trust2_contract::prelude::*;
+
+uninterpreted! {
+    pub fn digest(x: i32) -> i32;
+}
+
+#[precondition(x == y)]
+#[postcondition(|r| digest(r) == digest(y))]
+pub fn preserve_digest(x: i32, y: i32) -> i32 {
+    let _ = y;
+    x
+}
+```
+
+后端将其翻译为 Why3 的未解释 `function` 声明，规约可以利用同余性质（`x == y` 推出 `digest(x) == digest(y)`）及量词推理，但可执行代码中的调用会被拒绝。普通构建会擦除 `uninterpreted!` 声明。

@@ -1,6 +1,6 @@
 {
   "Specification": {
-    "definition": "FunctionContract | TypeInvariant | ContractStatement | Lemma | LogicFunction | ExternalSpec",
+    "definition": "FunctionContract | TypeInvariant | ContractStatement | Lemma | LogicFunction | UninterpretedLogic | ExternalSpec",
     "chapter": "specifications.md"
   },
   "FunctionContract": {
@@ -101,6 +101,10 @@
   },
   "LogicFunction": {
     "definition": "\"#\" \"[\" \"logic\" \"]\"",
+    "chapter": "expressions.md"
+  },
+  "UninterpretedLogic": {
+    "definition": "\"uninterpreted\" \"!\" \"{\" \"pub\"? \"fn\" IDENTIFIER \"(\" SpecParameters \")\" \"->\" Type \";\" \"}\"",
     "chapter": "expressions.md"
   },
   "Trusted": {
