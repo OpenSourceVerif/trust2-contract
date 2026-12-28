@@ -12,7 +12,7 @@
 
 The binding of `x` extends over the closure body. That body may refer to outer bindings and contain further quantifiers. Multiple quantified variables can be expressed by nesting quantifiers or destructuring a single tuple parameter. Each quantifier accepts one parameter; a two-parameter closure such as `|x: u8, y: u8|` does not match the current interface.
 
-The domain is a Rust type. For example, quantifying over `u8` concerns its finite range of values, not unbounded mathematical integers. A restriction on the domain is expressed in the body: universal quantification uses a conditional property, while existential quantification requires both the restriction and the property to hold.
+The domain is a Rust type. For example, quantifying over `u8` concerns its finite range of values, while quantifying over [`Int`](expressions.md#mathematical-integers-int) ranges over unbounded mathematical integers. A restriction on the domain is expressed in the body: universal quantification uses a conditional property, while existential quantification requires both the restriction and the property to hold.
 
 `each!` is a universal quantifier with an explicit domain:
 

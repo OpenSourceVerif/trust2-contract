@@ -16,7 +16,9 @@ use crate::llbc_to_whyml::{
     prelude::LIB_TUPLE_IDENT,
 };
 
-use charon_lib::ast::{FieldProjKind, GlobalDeclRef, Operand, Place, PlaceKind, ProjectionElem};
+use charon_lib::ast::{
+    FieldProjKind, GlobalDeclRef, Literal, Operand, Place, PlaceKind, ProjectionElem,
+};
 
 use why3_ptree::{
     loc::Position,
@@ -147,10 +149,14 @@ impl<'a> Ctx<'a> {
     }
 
     /// 翻译对全局量的引用（要求其泛型实参为空）。
-    fn translate_global_ref<T: Builder>(&self, global_ref: &GlobalDeclRef) -> T::T {
+    pub(super) fn translate_global_ref<T: Builder>(&self, global_ref: &GlobalDeclRef) -> T::T {
         assert!(global_ref.generics.types.is_empty());
         assert!(global_ref.generics.const_generics.is_empty());
         assert!(global_ref.generics.trait_refs.is_empty());
+
+        if let Some(scalar) = self.global_core_num_bound(global_ref.id) {
+            return self.translate_literal::<T>(&Literal::Scalar(scalar));
+        }
 
         let names = &self.name_map.global_names[global_ref.id];
 

@@ -9,7 +9,7 @@ use crate::llbc_to_whyml::{
     ident::translate_ident,
     name_map::{
         EMPTY_TYPE_NAME, LIB_BOOL, LIB_BUILTIN, LIB_CHAR, LIB_DIR, LIB_I8, LIB_I16, LIB_I32,
-        LIB_I64, LIB_I128, LIB_TUPLE, LIB_U8, LIB_U16, LIB_U32, LIB_U64, LIB_U128,
+        LIB_I64, LIB_I128, LIB_MATH_INT, LIB_TUPLE, LIB_U8, LIB_U16, LIB_U32, LIB_U64, LIB_U128,
     },
 };
 
@@ -35,6 +35,7 @@ pub(super) static IMPORTS: LazyLock<Decl> = LazyLock::new(|| {
             &*LIB_I32,
             &*LIB_I64,
             &*LIB_I128,
+            &*LIB_MATH_INT,
             &*LIB_TUPLE,
             &*LIB_U8,
             &*LIB_U16,

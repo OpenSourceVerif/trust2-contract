@@ -1,0 +1,13 @@
+exit status: ExitStatus(unix_wait_status(0))
+
+[math_int]
+abs_i32''_math_int: ✅
+div_rem_identity''_math_int: ✅
+div_rem_trunc_toward_zero''_math_int: ✅
+exact_add''_math_int: ✅
+exact_mul_u32''_math_int: ✅
+max_min_spec''_math_int: ✅
+negate_small''_math_int: ✅
+roundtrip_to_i32''_math_int: ✅
+unbounded_quantifiers''_math_int: ✅
+

@@ -14,7 +14,26 @@ A `Condition` must have type `bool`. Subexpressions may have other Rust types: f
 
 Names refer to bindings in scope. Field access, dereferencing, indexing, and function or method calls use Rust typing and borrowing rules. Parentheses group expressions without changing their value.
 
-Integer expressions use Rust integer types, including their finite ranges and arithmetic checks. The specification interface does not introduce mathematical integers or real numbers. An expression that indexes a collection must also satisfy the index bounds; appearing in a specification does not remove that requirement.
+Fixed-width integer expressions use Rust integer types, including their finite ranges and arithmetic checks. For unbounded integer arithmetic in specifications, `trust2_contract::Int` (re-exported in `trust2_contract::prelude::*`) provides mathematical integers backed by Why3's `int`. Mathematical real numbers are not yet supported. An expression that indexes a collection must also satisfy the index bounds; appearing in a specification does not remove that requirement.
+
+## Mathematical integers (`Int`)
+
+`Int` represents an unbounded mathematical integer for use inside specifications only. Convert fixed-width Rust integers explicitly with `Int::from(x)` (for `i8`..`i128` and `u8`..`u128`), or construct literals with `Int::new(n)`. Convert back to a fixed-width integer with `to_i8`, ..., `to_u128` when the value is provably in range.
+
+`Int` supports `+`, `-`, `*`, `/`, `%`, unary `-`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `abs`, `min`, and `max`, as well as quantification with `forall!`, `exists!`, and `each!`. Division and remainder truncate toward zero. Arithmetic on `Int` does not overflow.
+
+```rust,ignore
+use trust2_contract::prelude::*;
+
+#[precondition(Int::from(a) + Int::from(b) >= Int::from(i32::MIN))]
+#[precondition(Int::from(a) + Int::from(b) <= Int::from(i32::MAX))]
+#[postcondition(|r| Int::from(r) == Int::from(a) + Int::from(b))]
+pub fn exact_add(a: i32, b: i32) -> i32 {
+    a + b
+}
+```
+
+`Int` is erased in ordinary builds along with surrounding specifications. Uses of `Int` in executable function signatures or bodies are rejected during verification.
 
 
 ## Bindings in condition lists

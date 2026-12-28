@@ -5,8 +5,8 @@ use super::Ctx;
 use crate::llbc_to_whyml::{
     error::{Error, Result},
     name_map::{
-        LIB_BOOL, LIB_CHAR, LIB_I8, LIB_I16, LIB_I32, LIB_I64, LIB_I128, LIB_U8, LIB_U16, LIB_U32,
-        LIB_U64, LIB_U128,
+        LIB_BOOL, LIB_CHAR, LIB_I8, LIB_I16, LIB_I32, LIB_I64, LIB_I128, LIB_MATH_INT, LIB_U8,
+        LIB_U16, LIB_U32, LIB_U64, LIB_U128,
     },
     prelude::{EMPTY, STRING, UNIT_TYPE},
 };
@@ -104,6 +104,15 @@ impl<'a> Ctx<'a> {
         };
         match id {
             TypeId::Adt(type_decl_id) => {
+                if self.is_math_int_type_decl(*type_decl_id) {
+                    return Ok(Pty::Tyapp(
+                        ptree_helpers::qualid(Box::new([
+                            LIB_MATH_INT.1.as_str().into(),
+                            "t".into(),
+                        ])),
+                        Box::new([]),
+                    ));
+                }
                 let names = &self.name_map.type_decl_names[*type_decl_id];
 
                 Ok(Pty::Tyapp(

@@ -14,7 +14,9 @@ use charon_lib::{
         Attribute, Body, DeclarationGroup, FunDeclId, FunSpecs, GDeclarationGroup, GlobalDeclId,
         IntTy, ItemSource, LiteralTy, LocalId, SpecClosure, TyKind, TypeId, UIntTy,
     },
+    formatter::FmtCtx,
     llbc_ast::ExprBody,
+    pretty::FmtWithCtx,
 };
 
 use itertools::Itertools;
@@ -41,6 +43,9 @@ impl<'a> Ctx<'a> {
     fn translate_func_decl(&mut self, func_decl_id: FunDeclId) -> Result<Option<FuncData>> {
         let func_decl = &self.crate_.fun_decls[func_decl_id];
 
+        if self.is_math_int_func_decl(func_decl_id) || self.is_core_num_bound_func(func_decl_id) {
+            return Ok(None);
+        }
         if matches!(func_decl.src, ItemSource::TraitDecl { .. }) {
             return Ok(None);
         }
@@ -50,6 +55,31 @@ impl<'a> Ctx<'a> {
         }
         if func_decl.signature.is_variadic {
             return Err(Error::VariadicFunc);
+        }
+        if func_decl
+            .signature
+            .inputs
+            .iter()
+            .chain([&func_decl.signature.output])
+            .any(|ty| self.ty_contains_math_int(ty))
+        {
+            return Err(Error::SpecOnlyIntInExec(format!(
+                "{}",
+                func_decl.item_meta.name.with_ctx(&FmtCtx::new())
+            )));
+        }
+        if let Body::Structured(body) = &func_decl.body
+            && !func_decl.specs.trusted
+            && body
+                .locals
+                .locals
+                .iter()
+                .any(|local| self.ty_contains_math_int(&local.ty))
+        {
+            return Err(Error::SpecOnlyIntInExec(format!(
+                "{}",
+                func_decl.item_meta.name.with_ctx(&FmtCtx::new())
+            )));
         }
 
         if func_decl.specs.trusted
@@ -310,7 +340,9 @@ impl<'a> Ctx<'a> {
                 type_decls.extend(type_decls_);
                 accessor_decls.extend(accessor_decls_);
             }
-            self_.push_decl(Decl::Type(type_decls.into()));
+            if !type_decls.is_empty() {
+                self_.push_decl(Decl::Type(type_decls.into()));
+            }
             self_.extend_decls(accessor_decls);
             Ok(())
         };
@@ -415,6 +447,9 @@ impl<'a> Ctx<'a> {
             let [global_id] = global_ids else {
                 unreachable!();
             };
+            if self_.global_core_num_bound(*global_id).is_some() {
+                return Ok(());
+            }
 
             let decl = self_.translate_global(*global_id)?;
             self_.push_decl(decl);
