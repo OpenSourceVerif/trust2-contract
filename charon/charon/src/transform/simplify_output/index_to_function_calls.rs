@@ -28,7 +28,9 @@ impl<'a, 'b> IndexVisitor<'a, 'b> {
         use ProjectionElem::*;
         // This function is naturally called recusively, so `subplace` cannot be another `Index` or `Subslice`.
         // Hence, `subplace`, if still projecting, must be either a `Deref` or a `Field`.
-        let Some((subplace, pe @ (Index { .. } | Subslice { .. }))) = place.as_projection() else {
+        let Some((subplace, pe @ (Index { .. } | ConstantIndex { .. } | Subslice { .. }))) =
+            place.as_projection()
+        else {
             return;
         };
 
@@ -55,7 +57,7 @@ impl<'a, 'b> IndexVisitor<'a, 'b> {
             FnOperand::Regular(FnPtr::new(FnPtrKind::mk_builtin(builtin_fun), generics))
         };
 
-        let output_inner_ty = if matches!(pe, Index { .. }) {
+        let output_inner_ty = if matches!(pe, Index { .. } | ConstantIndex { .. }) {
             ty
         } else {
             TyKind::Slice(ty).into_ty()
@@ -86,6 +88,9 @@ impl<'a, 'b> IndexVisitor<'a, 'b> {
                 offset: x,
                 from_end,
                 ..
+            }
+            | ConstantIndex {
+                offset: x, from_end, ..
             }
             | Subslice {
                 to: x, from_end, ..

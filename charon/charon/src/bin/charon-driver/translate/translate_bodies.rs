@@ -32,6 +32,8 @@ pub(crate) struct BodyTransCtx<'tcx, 'tctx, 'ictx> {
     pub i_ctx: &'ictx mut ItemTransCtx<'tcx, 'tctx>,
     /// List of body locals.
     pub local_decls: &'ictx rustc_index::IndexVec<mir::Local, mir::LocalDecl<'tcx>>,
+    /// Original blocks, including the unwind paths of diverging calls.
+    mir_blocks: &'ictx mir::BasicBlocks<'tcx>,
 
     /// What kind of drops we get in this body.
     pub drop_kind: DropKind,
@@ -49,6 +51,7 @@ pub(crate) struct BodyTransCtx<'tcx, 'tctx, 'ictx> {
     /// writing the translation functions as recursive functions. We do
     /// so because we had stack overflows in the past.
     pub blocks_stack: VecDeque<mir::BasicBlock>,
+    pub borrowck_anchors: Vec<(mir::Location, BorrowckLocation, usize)>,
 }
 
 impl<'tcx, 'tctx, 'ictx> BodyTransCtx<'tcx, 'tctx, 'ictx> {
@@ -61,12 +64,14 @@ impl<'tcx, 'tctx, 'ictx> BodyTransCtx<'tcx, 'tctx, 'ictx> {
         BodyTransCtx {
             i_ctx,
             local_decls: &body.local_decls,
+            mir_blocks: &body.basic_blocks,
             drop_kind,
             locals: Default::default(),
             locals_map: Default::default(),
             blocks: Default::default(),
             blocks_map: Default::default(),
             blocks_stack: Default::default(),
+            borrowck_anchors: Default::default(),
         }
     }
 }
@@ -153,7 +158,7 @@ impl<'tcx> ItemTransCtx<'tcx, '_> {
     ) -> Result<Body, Error> {
         // Retrieve the body
         if let Some(body) = self.get_mir(def.this(), span)? {
-            Ok(self.translate_body(span, body, &def.source_text))
+            Ok(self.translate_body(span, body.body, &def.source_text, body.borrowck_owner))
         } else if let Some(value) = self.evaluate_const_def(def) {
             // For globals without MIR, generate a body by evaluating the global.
             // TODO: we lost the MIR of some consts on a rustc update. A trait assoc const
@@ -179,6 +184,7 @@ impl<'tcx> ItemTransCtx<'tcx, '_> {
         span: Span,
         body: mir::Body<'tcx>,
         source_text: &Option<String>,
+        borrowck_owner: Option<rustc_hir::def_id::LocalDefId>,
     ) -> Body {
         let drop_kind = match body.phase {
             mir::MirPhase::Built | mir::MirPhase::Analysis(..) => DropKind::Conditional,
@@ -190,7 +196,7 @@ impl<'tcx> ItemTransCtx<'tcx, '_> {
         let res = panic::catch_unwind(move || {
             let body = Rc::new({ body }.0);
             let ctx = BodyTransCtx::new(*ctx, &body, drop_kind);
-            ctx.translate_body(&body, source_text)
+            ctx.translate_body(&body, source_text, borrowck_owner)
         });
         match res {
             Ok(Ok(body)) => body,
@@ -523,9 +529,12 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
     }
 
     /// Translate a function's local variables by adding them in the environment.
-    fn translate_body_locals(&mut self, body: &mir::Body<'tcx>) -> Result<(), Error> {
-        // Translate the parameters
-        for (index, var) in body.local_decls.iter_enumerated() {
+    fn translate_body_locals(
+        &mut self,
+        body: &mir::Body<'tcx>,
+        local_count: usize,
+    ) -> Result<(), Error> {
+        for (index, var) in body.local_decls.iter_enumerated().take(local_count) {
             // Find the name of the variable
             let name: Option<String> = hax::name_of_local(index, &body.var_debug_info);
 
@@ -560,17 +569,48 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
         &mut self,
         source_scopes: &rustc_index::IndexVec<mir::SourceScope, mir::SourceScopeData>,
         block: &mir::BasicBlockData<'tcx>,
+        mir_block_id: mir::BasicBlock,
+        block_id: BlockId,
     ) -> Result<BlockData, Error> {
-        // Translate the statements
+        // Record anchors only for the frozen export profile.
         let mut block_ctx = BlockTransCtx::new(self);
-        for statement in &block.statements {
+        for (index, statement) in block.statements.iter().enumerate() {
+            let start = block_ctx.statements.len();
             trace!("statement: {:?}", statement);
             block_ctx.translate_statement(source_scopes, statement)?;
+            if block_ctx.t_ctx.translated.options.export_borrowck {
+                let count = block_ctx.statements.len() - start;
+                block_ctx.borrowck_anchors.push((
+                    mir::Location {
+                        block: mir_block_id,
+                        statement_index: index,
+                    },
+                    BorrowckLocation {
+                        block: block_id,
+                        statement_index: start,
+                    },
+                    count,
+                ));
+            }
         }
 
-        // Translate the terminator
+        let start = block_ctx.statements.len();
         let terminator = block.terminator.as_ref().unwrap();
         let terminator = block_ctx.translate_terminator(source_scopes, terminator)?;
+        if block_ctx.t_ctx.translated.options.export_borrowck {
+            let count = block_ctx.statements.len() - start + 1;
+            block_ctx.borrowck_anchors.push((
+                mir::Location {
+                    block: mir_block_id,
+                    statement_index: block.statements.len(),
+                },
+                BorrowckLocation {
+                    block: block_id,
+                    statement_index: start,
+                },
+                count,
+            ));
+        }
 
         Ok(BlockData {
             statements: block_ctx.statements,
@@ -624,6 +664,7 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
         mut self,
         mir_body: &mir::Body<'tcx>,
         source_text: &Option<String>,
+        borrowck_owner: Option<rustc_hir::def_id::LocalDefId>,
     ) -> Result<Body, Error> {
         // Compute the span information
         let span = self.translate_span(&mir_body.span);
@@ -631,7 +672,36 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
         // Initialize the local variables
         trace!("Translating the body locals");
         self.locals.arg_count = mir_body.arg_count;
-        self.translate_body_locals(mir_body)?;
+        let trusted = mir_body.source.promoted.is_none()
+            && matches!(self.i_ctx.item_id, Some(ItemId::Fun(_)))
+            && matches!(mir_body.source.instance, ty::InstanceKind::Item(_))
+            && mir_body.source.def_id().as_local().is_some_and(|def_id| {
+                self.i_ctx
+                    .t_ctx
+                    .host_spec_sites
+                    .get(&def_id)
+                    .is_some_and(|sites| {
+                        sites
+                            .iter()
+                            .any(|site| matches!(site.kind, crate::spec_mir::HostSpecKind::Trusted))
+                    })
+            });
+        if trusted {
+            // Keep return/argument locals for contract captures and parameter names.
+            // Never register dependencies from implementation locals or blocks.
+            self.translate_body_locals(mir_body, mir_body.arg_count + 1)?;
+            self.translate_host_spec_sites(mir_body, true)?;
+            let bound_body_regions = self.i_ctx.lifetime_freshener.take().unwrap().slot_count();
+            self.i_ctx.lifetime_freshener = Some(Default::default());
+            return Ok(Body::Unstructured(ExprBody {
+                span,
+                locals: self.locals,
+                bound_body_regions,
+                body: std::iter::once(BlockData::new_unreachable()).collect(),
+                comments: Vec::new(),
+            }));
+        }
+        self.translate_body_locals(mir_body, mir_body.local_decls.len())?;
 
         // Translate the expression body
         trace!("Translating the expression body");
@@ -644,19 +714,178 @@ impl<'tcx> BodyTransCtx<'tcx, '_, '_> {
         while let Some(mir_block_id) = self.blocks_stack.pop_front() {
             let mir_block = mir_body.basic_blocks.get(mir_block_id).unwrap();
             let block_id = self.translate_basic_block_id(mir_block_id);
-            let block = self.translate_basic_block(&mir_body.source_scopes, mir_block)?;
+            let block = self.translate_basic_block(
+                &mir_body.source_scopes,
+                mir_block,
+                mir_block_id,
+                block_id,
+            )?;
             self.blocks.set_slot(block_id, block);
         }
 
+        let bound_body_regions = self.i_ctx.lifetime_freshener.take().unwrap().slot_count();
+        self.i_ctx.lifetime_freshener = Some(Default::default());
+        self.translate_host_spec_sites(mir_body, false)?;
+
         // Create the body
         let comments = self.translate_body_comments(source_text, span);
-        Ok(Body::Unstructured(ExprBody {
+        let mut body = ExprBody {
             span,
             locals: self.locals,
-            bound_body_regions: self.i_ctx.lifetime_freshener.take().unwrap().slot_count(),
+            bound_body_regions,
             body: self.blocks.make_contiguous(),
             comments,
-        }))
+        };
+        if let Some(local) = borrowck_owner {
+            let function = match self.i_ctx.item_id {
+                Some(ItemId::Fun(id)) => id,
+                _ => unreachable!(),
+            };
+            let facts = self
+                .i_ctx
+                .t_ctx
+                .borrowck_bodies
+                .get(&local)
+                .expect("matching captured MIR");
+            let info = crate::borrowck::adapt(
+                self.i_ctx.t_ctx.tcx,
+                facts,
+                function,
+                &self.locals_map,
+                &self.borrowck_anchors,
+                self.i_ctx.t_ctx.translated.options.export_polonius,
+                &mut body,
+            );
+            self.i_ctx
+                .t_ctx
+                .translated
+                .borrowck
+                .get_or_insert_with(|| BorrowckData {
+                    schema_version: 1,
+                    producer: "rustc-nll".into(),
+                    stage: "ullbc-after-mir-translation".into(),
+                    bodies: Vec::new(),
+                })
+                .bodies
+                .push(info);
+        }
+        Ok(Body::Unstructured(body))
+    }
+
+    /// Registers specification closures extracted before `mir_borrowck` and translates their
+    /// captured host places into ULLBC `Rvalue`s.
+    fn translate_host_spec_sites(
+        &mut self,
+        mir_body: &mir::Body<'tcx>,
+        trusted: bool,
+    ) -> Result<(), Error> {
+        if mir_body.source.promoted.is_some()
+            || !matches!(mir_body.source.instance, ty::InstanceKind::Item(_))
+        {
+            return Ok(());
+        }
+        let Some(host_local_def_id) = mir_body.source.def_id().as_local() else {
+            return Ok(());
+        };
+        let Some(ItemId::Fun(host_fun_id)) = self.i_ctx.item_id else {
+            return Ok(());
+        };
+        if std::env::var_os(charon_lib::trace::CHARON_TRACE_DIR).is_some() {
+            self.i_ctx
+                .t_ctx
+                .trace_fun_defs
+                .push(charon_lib::trace::FunDefEntry {
+                    def_index: host_local_def_id.local_def_index.as_u32(),
+                    fun_id: host_fun_id,
+                });
+        }
+        let Some(sites) = self.i_ctx.t_ctx.host_spec_sites.remove(&host_local_def_id) else {
+            return Ok(());
+        };
+
+        let tcx = self.i_ctx.t_ctx.tcx;
+        let mut pending = charon_lib::transform::collect_specs::PendingFunSpecs::default();
+
+        for site in sites {
+            if matches!(site.kind, crate::spec_mir::HostSpecKind::Trusted) {
+                pending.trusted = true;
+                continue;
+            }
+            if trusted
+                && matches!(
+                    site.kind,
+                    crate::spec_mir::HostSpecKind::InlineAssert { .. }
+                )
+            {
+                continue;
+            }
+            let span = self.translate_span(&site.span);
+            let mut captures = Vec::with_capacity(site.captures.len());
+            {
+                let mut block_ctx = BlockTransCtx::new(self);
+                for cap in &site.captures {
+                    let cap_span = block_ctx.translate_span(&cap.span);
+                    let mir_place = cap.place.to_mir_place(tcx, mir_body);
+                    let place = block_ctx.translate_place(cap_span, &mir_place)?;
+                    let rvalue = match cap.mode {
+                        crate::spec_mir::CaptureMode::SharedRef => Rvalue::Ref {
+                            place,
+                            kind: BorrowKind::Shared,
+                            ptr_metadata: Operand::mk_const_unit(),
+                        },
+                        crate::spec_mir::CaptureMode::ByValue => {
+                            Rvalue::Use(Operand::Copy(place), WithRetag::No)
+                        }
+                    };
+                    captures.push(rvalue);
+                }
+            }
+
+            let closure_def_id = site.closure_def_id.to_def_id();
+            let closure_ty = tcx
+                .type_of(closure_def_id)
+                .instantiate_identity()
+                .skip_normalization();
+            let ty::TyKind::Closure(_, closure_args) = *closure_ty.kind() else {
+                unreachable!();
+            };
+            let hax_args = {
+                let s = self.i_ctx.hax_state_with_id();
+                hax::ClosureArgs::sfrom(s, closure_def_id, closure_args)
+            };
+            let closure_kind = super::translate_closures::translate_closure_kind(&hax_args.kind);
+            let tref = self.i_ctx.translate_closure_type_ref(span, &hax_args)?;
+            let closure_type_decl_id = *tref.id.as_adt().unwrap();
+            let _ = self
+                .i_ctx
+                .translate_closure_bound_impl_ref(span, &hax_args, closure_kind)?;
+
+            let pending_closure = charon_lib::transform::collect_specs::PendingSpecClosure {
+                closure_type_decl_id,
+                captures,
+            };
+            match site.kind {
+                crate::spec_mir::HostSpecKind::Trusted => unreachable!(),
+                crate::spec_mir::HostSpecKind::Precondition => {
+                    pending.preconditions.push(pending_closure);
+                }
+                crate::spec_mir::HostSpecKind::Postcondition => {
+                    pending.postconditions.push(pending_closure);
+                }
+                crate::spec_mir::HostSpecKind::InlineAssert {
+                    kind,
+                    anchor_id,
+                    location: _,
+                } => {
+                    pending
+                        .inline_asserts
+                        .insert(anchor_id, (kind, pending_closure));
+                }
+            }
+        }
+
+        self.i_ctx.t_ctx.pending_specs.insert(host_fun_id, pending);
+        Ok(())
     }
 }
 
@@ -852,14 +1081,13 @@ impl<'tcx> BlockTransCtx<'tcx, '_, '_, '_> {
                         from_end: false,
                     }
                 }
-                &ConstantIndex {
-                    offset, from_end, ..
-                } => {
+                &ConstantIndex { offset, min_length, from_end } => {
                     let offset = Operand::Const(Box::new(
                         ScalarValue::mk_usize(ptr_size, offset).to_constant(),
                     ));
-                    ProjectionElem::Index {
+                    ProjectionElem::ConstantIndex {
                         offset: Box::new(offset),
+                        min_length,
                         from_end,
                     }
                 }
@@ -1533,16 +1761,26 @@ impl<'tcx> BlockTransCtx<'tcx, '_, '_, '_> {
                     .is_some_and(|lang_it| panic_lang_items.iter().contains(&lang_it.as_str()))
                     || panic_names.iter().any(|panic| name.equals_ref_name(panic))
                 {
-                    // If the call is `panic!`, then the target is `None`.
-                    // I don't know in which other cases it can be `None`.
                     assert!(target.is_none());
-                    // We ignore the arguments
-                    // TODO: shouldn't we do something with the unwind edge?
-                    return Ok(TerminatorKind::Abort(AbortKind::Panic(Some(name))));
-                } else {
-                    let fn_ptr = self.translate_fn_ptr(span, item, TransItemSourceKind::Fun)?;
-                    FnOperand::Regular(fn_ptr)
+                    // The literal-panic shorthand has neither operands nor an
+                    // unwind target. Keep a full diverging call when either
+                    // erasure would lose an effect in the borrowck export.
+                    let erase_unwind = match unwind {
+                        mir::UnwindAction::Continue => true,
+                        mir::UnwindAction::Cleanup(block) => {
+                            let cleanup = &self.mir_blocks[*block];
+                            cleanup.statements.is_empty()
+                                && matches!(cleanup.terminator().kind, mir::TerminatorKind::UnwindResume)
+                        }
+                        _ => false,
+                    };
+                    let literal_args = args.iter().all(|arg| matches!(arg.node, mir::Operand::Constant(_)));
+                    if !self.t_ctx.translated.options.export_borrowck || (literal_args && erase_unwind) {
+                        return Ok(TerminatorKind::Abort(AbortKind::Panic(Some(name))));
+                    }
                 }
+                let fn_ptr = self.translate_fn_ptr(span, item, TransItemSourceKind::Fun)?;
+                FnOperand::Regular(fn_ptr)
             }
             _ => {
                 // Call to a function pointer.

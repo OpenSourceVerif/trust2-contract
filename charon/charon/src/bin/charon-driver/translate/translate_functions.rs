@@ -40,9 +40,10 @@ impl<'tcx> ItemTransCtx<'tcx, '_> {
         def: &hax::FullDef<'tcx>,
         n_args: usize,
     ) -> Vec<Option<String>> {
-        let Ok(Some(body)) = self.get_mir(def.this(), span) else {
+        let Ok(Some(loaded)) = self.get_mir(def.this(), span) else {
             return vec![None; n_args];
         };
+        let body = loaded.body;
         body.local_decls
             .iter_enumerated()
             .skip(1)
@@ -61,15 +62,16 @@ fn recognize_spec_call(name: &Name) -> Option<BuiltinFunId> {
     };
 
     match ident {
-        "entry" => Some(BuiltinFunId::SpecEntry),
+        "anchor" => Some(BuiltinFunId::SpecEntry),
         "precondition" => Some(BuiltinFunId::SpecPrecondition),
         "postcondition" => Some(BuiltinFunId::SpecPostcondition),
         "forall" => Some(BuiltinFunId::SpecForAll),
         "exists" => Some(BuiltinFunId::SpecExists),
         "implies" => Some(BuiltinFunId::SpecImplies),
         "old" => Some(BuiltinFunId::SpecOld),
-        "contract_assert" => Some(BuiltinFunId::SpecAssert),
+        "contract_assert" | "loop_invariant" => Some(BuiltinFunId::SpecAssert),
         "contract_assume" => Some(BuiltinFunId::SpecAssume),
+        "split_case" => Some(BuiltinFunId::SpecSplitCase),
         _ => None,
     }
 }

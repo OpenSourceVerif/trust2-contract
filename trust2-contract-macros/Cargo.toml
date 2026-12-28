@@ -16,7 +16,7 @@ quote = "1.0.40"
 
 [dependencies.syn]
 default-features = false
-features = ["full", "parsing", "printing", "proc-macro"]
+features = ["full", "parsing", "printing", "proc-macro", "visit-mut"]
 version = "3.0.3"
 
 [dev-dependencies]

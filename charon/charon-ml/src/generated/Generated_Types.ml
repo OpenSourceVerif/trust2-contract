@@ -274,6 +274,7 @@ and builtin_fun_id =
           - [fn SliceSubSliceMut<T>(&mut [T], usize, usize) -> &mut [T]]
           - etc *)
   | PtrFromParts of ref_kind
+  | SpecSplitCase  (** trust2-contract case split. Will be eliminated. *)
       (** Build a raw pointer, from a data pointer and metadata. The metadata
           can be unit, if building a thin pointer.
 

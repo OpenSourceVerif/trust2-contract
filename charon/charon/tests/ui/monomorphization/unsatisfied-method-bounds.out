@@ -53,6 +53,34 @@ fn method::<B><'_0>(self: &'_0 B)
     return
 }
 
+fn test_crate::main::{promoted_const}() -> &'_ B
+{
+    let _0: &'0 B; // return
+    let _1: B; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = B {  }
+    _0 = &_1
+    return
+}
+
+const test_crate::main::{promoted_const}: &'_ B = test_crate::main::{promoted_const}()
+
+fn test_crate::main::{promoted_const}#1() -> &'_ A
+{
+    let _0: &'0 A; // return
+    let _1: A; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = A {  }
+    _0 = &_1
+    return
+}
+
+const test_crate::main::{promoted_const}#1: &'_ A = test_crate::main::{promoted_const}#1()
+
 // Full name: test_crate::main
 fn main()
 {
@@ -63,42 +91,24 @@ fn main()
     let _4: &'3 B; // anonymous local
     let _5: &'4 B; // anonymous local
     let _6: &'5 A; // anonymous local
-    let _7: &'6 A; // anonymous local
-    let _8: &'9 B; // anonymous local
-    let _9: &'12 A; // anonymous local
-    let _10: A; // anonymous local
-    let _11: &'13 B; // anonymous local
-    let _12: B; // anonymous local
 
-    storage_live(_7)
-    storage_live(_9)
-    storage_live(_10)
-    _10 = A {  }
-    _9 = &_10
-    _7 = move _9
     storage_live(_0)
     storage_live(_5)
     storage_live(_6)
     _0 = ()
     storage_live(_1)
     storage_live(_2)
-    _6 = move _7
+    _6 = copy test_crate::main::{promoted_const}#1
     _2 = &(*_6)
     _1 = method::<A><'8>(move _2)
     ↳⚡ storage_dead(_6)
         storage_dead(_5)
         unwind_continue
-    storage_live(_8)
-    storage_live(_11)
-    storage_live(_12)
-    _12 = B {  }
-    _11 = &_12
-    _8 = move _11
     storage_dead(_2)
     storage_dead(_1)
     storage_live(_3)
     storage_live(_4)
-    _5 = move _8
+    _5 = copy test_crate::main::{promoted_const}
     _4 = &(*_5)
     _3 = method::<B><'11>(move _4)
     ↳⚡ storage_dead(_6)
@@ -109,12 +119,6 @@ fn main()
     _0 = ()
     storage_dead(_6)
     storage_dead(_5)
-    storage_dead(_12)
-    storage_dead(_11)
-    storage_dead(_10)
-    storage_dead(_9)
-    storage_dead(_8)
-    storage_dead(_7)
     return
 }
 

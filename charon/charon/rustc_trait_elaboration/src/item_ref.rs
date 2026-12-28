@@ -139,7 +139,7 @@ pub struct ItemRefContents<'tcx, Id: ItemId = DefId> {
     /// referring to, as well as the number of clauses required to mention the trait (cached for
     /// easy access).
     pub in_trait: Option<(TraitProof<'tcx, Id>, usize)>,
-    /// Whether this item is an associated item that takes an explicit `Self: Trait` clause.
+    /// Whether the retained trait proofs include an explicit `Self: Trait` clause.
     pub needs_explicit_self_clause: bool,
     /// Whether this contains any reference to a type/lifetime/const parameter.
     pub has_param: bool,
@@ -210,10 +210,12 @@ impl<'tcx, Id: ItemId> PredicateSearcher<'tcx, Id> {
             generics = generics.truncate_to(tcx, parent.generics_of(state));
         }
 
-        // If this is an associated item, resolve the trait reference.
+        // Resolve associated items of retained traits. Hidden traits have no
+        // dictionary in the translated context; their methods remain item references.
         let mut trait_info = if assoc_item_resolution != AssocItemResolution::None
             && let Some(tr_def_id) = def_id.parent_of_assoc(state)
             && let Some(self_pred) = tr_def_id.self_pred(state)
+            && !self.elab_ctx.bounds_options().remove_traits.contains(&self_pred.def_id())
         {
             // Substitute to be in the context of the current item.
             let generics = generics.truncate_to(tcx, tr_def_id.generics_of(state));
@@ -221,7 +223,9 @@ impl<'tcx, Id: ItemId> PredicateSearcher<'tcx, Id> {
                 .instantiate(tcx, generics)
                 .skip_norm_wip();
             let num_trait_req_clauses =
-                ItemPredicates::required_recursively(self.elab_ctx, state, tr_def_id).len();
+                ItemPredicates::required_recursively(self.elab_ctx, state, tr_def_id)
+                    .iter_trait_clauses()
+                    .count();
             Some((self.resolve(state, &self_pred), num_trait_req_clauses))
         } else {
             None
@@ -243,7 +247,12 @@ impl<'tcx, Id: ItemId> PredicateSearcher<'tcx, Id> {
         }
 
         let trait_proofs = self.resolve_item_required_predicates(state, def_id.clone(), generics);
-        let needs_explicit_self_clause = def_id.takes_explicit_self_clause(state);
+        // Proofs contain trait clauses after filtering. A removed trait's Self
+        // clause must not shift the associated item's remaining proof slice.
+        let needs_explicit_self_clause =
+            ItemPredicates::required(self.elab_ctx, state, def_id.clone())
+                .iter_trait_clauses()
+                .any(|(id, _)| matches!(id, crate::ItemPredicateId::TraitSelf));
 
         let content = ItemRefContents {
             def_id,

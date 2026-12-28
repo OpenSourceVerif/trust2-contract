@@ -58,8 +58,14 @@ impl<'de> Deserialize<'de> for CharonVersion {
         D: Deserializer<'de>,
     {
         use serde::de::Error;
+        let json = deserializer.is_human_readable();
         let version = String::deserialize(deserializer)?;
-        if version != crate::VERSION {
+        // LoopInvariant and SplitCase only extend the named JSON variants.
+        // Earlier captures lack the required FunSpecs.trusted field.
+        // Postcard records are positional and require the exact schema.
+        let previous_json = json && crate::VERSION == "0.1.248"
+            && matches!(version.as_str(), "0.1.246" | "0.1.247");
+        if version != crate::VERSION && !previous_json {
             return Err(D::Error::custom(format!(
                 "Incompatible version of charon: \
                 this program supports llbc emitted by charon v{} \

@@ -252,6 +252,22 @@ impl<'_0> "impl_Fn_tuple_for_closure" Fn<(&'_ mut u32,)> for closure {
     non-dyn-compatible
 }
 
+// Full name: test_crate::gives_fn::{promoted_const}
+fn {promoted_const}() -> &'_ closure
+{
+    let _0: &'0 closure; // return
+    let _1: closure; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = closure {  }
+    _0 = &_1
+    return
+}
+
+// Full name: test_crate::gives_fn::{promoted_const}
+const {promoted_const}: &'_ closure = {promoted_const}()
+
 // Full name: test_crate::gives_fn
 fn gives_fn()
 {
@@ -260,23 +276,14 @@ fn gives_fn()
     let _2: &'11 closure; // anonymous local
     let _3: &'12 closure; // anonymous local
     let _4: &'13 closure; // anonymous local
-    let _5: &'14 closure; // anonymous local
-    let _6: &'25 closure; // anonymous local
-    let _7: closure; // anonymous local
 
-    storage_live(_5)
-    storage_live(_6)
-    storage_live(_7)
-    _7 = closure {  }
-    _6 = &_7
-    _5 = move _6
     storage_live(_0)
     storage_live(_4)
     _0 = ()
     storage_live(_1)
     storage_live(_2)
     storage_live(_3)
-    _4 = move _5
+    _4 = copy {promoted_const}
     _3 = &(*_4)
     _2 = &(*_3)
     _1 = unsize_cast<&'11 closure, &'15 (dyn for<'a> Fn<(&'a mut u32,), ImpliedClause1::ImpliedClause1::Output = bool> + '16), &vtable_of(impl_Fn_tuple_for_closure<'21>)>(move _2)
@@ -287,9 +294,6 @@ fn gives_fn()
     storage_dead(_1)
     storage_dead(_3)
     storage_dead(_4)
-    storage_dead(_7)
-    storage_dead(_6)
-    storage_dead(_5)
     return
 }
 

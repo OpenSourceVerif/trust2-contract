@@ -97,6 +97,14 @@ pub enum ProjectionElem {
         #[drive(skip)]
         from_end: bool,
     },
+    /// A constant MIR index, with the minimum length proved by the pattern.
+    ConstantIndex {
+        offset: Box<Operand>,
+        #[drive(skip)]
+        min_length: u64,
+        #[drive(skip)]
+        from_end: bool,
+    },
 }
 
 #[derive(
@@ -499,6 +507,8 @@ pub enum BuiltinFunId {
     ///
     /// This is used instead of `AggregateKind::RawPtr` when `--ops-to-function-calls` is set.
     PtrFromParts(RefKind),
+    /// trust2-contract case split. Will be eliminated.
+    SpecSplitCase,
 }
 
 /// One of 8 built-in indexing operations.

@@ -474,7 +474,8 @@ fn remove_dynamic_checks(
                 // otherwise, look for an array access
                 for stmt in rest.iter_mut() {
                     stmt.dyn_visit_in_body(|p: &Place| {
-                        if let Some((_, ProjectionElem::Index { offset, .. })) = p.as_projection()
+                        if let Some((_, ProjectionElem::Index { offset, .. }
+                            | ProjectionElem::ConstantIndex { offset, .. })) = p.as_projection()
                             && equiv_op(offset, y_op)
                         {
                             found = true;

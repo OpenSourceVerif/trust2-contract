@@ -35,11 +35,11 @@ module U32
   let function mul_wrapping = BV.mul
 
   val function add_overflowing (a : t) (b : t) : (t, bool)
-    ensures { result = (add_wrapping a b, not BoundedInt.in_bounds Int.(to_int a + to_int b)) }
+    ensures { result = (add_wrapping a b, BV.u_add_o a b) }
   val function sub_overflowing (a : t) (b : t) : (t, bool)
-    ensures { result = (sub_wrapping a b, not BoundedInt.in_bounds Int.(to_int a - to_int b)) }
+    ensures { result = (sub_wrapping a b, BV.u_sub_o a b) }
   val function mul_overflowing (a : t) (b : t) : (t, bool)
-    ensures { result = (mul_wrapping a b, not BoundedInt.in_bounds Int.(to_int a * to_int b)) }
+    ensures { result = (mul_wrapping a b, BV.u_mul_o a b) }
 
   val (=) (a : t) (b : t) : bool
     ensures { result <-> a = b }
@@ -69,7 +69,7 @@ module U32
     ensures { result = BV.lsr a (Euclidean.mod b BV.size) }
 
   val function cmp (a : t) (b : t) : BV8.t
-    ensures { result = if a < b then BV8.ones else if a = b then BV8.zeros else BV8.one }
+    ensures { result = if a < b then BV8.minus_one else if a = b then BV8.zeros else BV8.one }
 
   let function bit_not = BV.bw_not
 end

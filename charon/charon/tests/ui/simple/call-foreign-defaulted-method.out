@@ -17,6 +17,22 @@ pub fn impl_Trait_for_unit::defaulted<'_0>(self: &'_0 ())
     return
 }
 
+// Full name: test_crate::main::{promoted_const}
+fn {promoted_const}() -> &'_ ()
+{
+    let _0: &'0 (); // return
+    let _1: (); // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = ()
+    _0 = &_1
+    return
+}
+
+// Full name: test_crate::main::{promoted_const}
+const {promoted_const}: &'_ () = {promoted_const}()
+
 // Full name: test_crate::main
 fn main()
 {
@@ -24,22 +40,13 @@ fn main()
     let _1: (); // anonymous local
     let _2: &'1 (); // anonymous local
     let _3: &'2 (); // anonymous local
-    let _4: &'3 (); // anonymous local
-    let _5: &'6 (); // anonymous local
-    let _6: (); // anonymous local
 
-    storage_live(_4)
-    storage_live(_5)
-    storage_live(_6)
-    _6 = ()
-    _5 = &_6
-    _4 = move _5
     storage_live(_0)
     storage_live(_3)
     _0 = ()
     storage_live(_1)
     storage_live(_2)
-    _3 = move _4
+    _3 = copy {promoted_const}
     _2 = &(*_3)
     _1 = impl_Trait_for_unit::defaulted<'5>(move _2)
     ↳⚡ storage_dead(_3)
@@ -48,9 +55,6 @@ fn main()
     storage_dead(_1)
     _0 = ()
     storage_dead(_3)
-    storage_dead(_6)
-    storage_dead(_5)
-    storage_dead(_4)
     return
 }
 

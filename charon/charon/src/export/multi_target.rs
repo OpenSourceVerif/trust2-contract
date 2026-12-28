@@ -30,6 +30,9 @@ pub fn merge(options: CliOpts, krates: Vec<CrateData>) -> CrateData {
         options: tr_options,
         translated: merged.translated,
         errors: RefCell::new(error_ctx),
+        pending_specs: Default::default(),
+        in_spec_body: false,
+        snapshots: Default::default(),
     };
     cleanup_post_merge(&mut ctx);
     merged.translated = ctx.translated;
@@ -158,6 +161,7 @@ impl CrateMerger {
 
         let TranslatedCrate {
             crate_name,
+            borrowck,
             options: _, // We discard the per-target options we made
             target_information,
             item_names,
@@ -173,6 +177,10 @@ impl CrateMerger {
             spec_closures,
             ordered_decls: _, // Recomputed on the merged crate
         } = krate;
+        assert!(
+            borrowck.is_none(),
+            "borrowck export does not support multi-target merging"
+        );
         if self.merged.translated.crate_name.is_empty() {
             self.merged.translated.crate_name = crate_name;
         }

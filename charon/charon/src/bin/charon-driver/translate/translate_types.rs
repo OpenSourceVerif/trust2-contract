@@ -453,37 +453,31 @@ impl<'tcx, 'ctx> ItemTransCtx<'tcx, 'ctx> {
             |ty| hax::normalize(tcx, ty_env, ty),
             || {},
         );
-        let hax_ty: hax::Ty = self.t_ctx.catch_sinto(hax_state, span, &tail_ty)?;
 
         // If we're hiding `Sized`, let's consider everything to be sized.
         let everything_is_sized = self.t_ctx.options.hide_marker_traits;
         let ret = match tail_ty.kind() {
             _ if everything_is_sized || tail_ty.is_sized(tcx, ty_env) => PtrMetadata::None,
             ty::Str | ty::Slice(..) => PtrMetadata::Length,
-            ty::Dynamic(..) => match hax_ty.kind() {
-                hax::TyKind::Dynamic(dyn_binder, _) => {
-                    let vtable = self.translate_dyn_binder(span, dyn_binder, |ctx, _, _| {
-                        ctx.translate_region_binder(
-                            span,
-                            &dyn_binder.predicates.predicates[0].clause.kind,
-                            |ctx, kind: &hax::ClauseKind| {
-                                let hax::ClauseKind::Trait(trait_predicate) = kind else {
-                                    unreachable!()
-                                };
-                                ctx.translate_vtable_struct_ref(span, &trait_predicate.trait_ref)
-                            },
-                        )
-                    })?;
-                    let vtable = vtable
-                        .skip_binder
-                        .try_substitute(&GenericArgs::empty())
-                        .expect("vtable struct should not depend on self type");
-                    let vtable = self.erase_region_binder(vtable);
-                    PtrMetadata::VTable(vtable)
-                }
-                _ => unreachable!("Unexpected hax type {hax_ty:?} for dynamic type: {ty:?}"),
-            },
-            ty::Param(..) => PtrMetadata::InheritFrom(self.translate_ty(span, &hax_ty)?),
+            ty::Dynamic(predicates, _) => {
+                // Resolve associated types in the vtable arguments with the actual object as
+                // Self. Its existential projection bounds are available to rustc normalization.
+                let clause = predicates[0]
+                    .with_self_ty(tcx, tail_ty)
+                    .as_trait_clause()
+                    .expect("the first existential predicate is a trait");
+                let principal = clause.rebind(clause.skip_binder().trait_ref);
+                let principal: hax::Binder<hax::TraitRef> =
+                    self.t_ctx.catch_sinto(hax_state, span, &principal)?;
+                let vtable = self.translate_region_binder(span, &principal, |ctx, tref| {
+                    ctx.translate_vtable_struct_ref(span, tref)
+                })?;
+                PtrMetadata::VTable(self.erase_region_binder(vtable))
+            }
+            ty::Param(..) => {
+                let hax_ty = self.t_ctx.catch_sinto(hax_state, span, &tail_ty)?;
+                PtrMetadata::InheritFrom(self.translate_ty(span, &hax_ty)?)
+            }
             ty::Placeholder(..) | ty::Infer(..) | ty::Bound(..) => {
                 panic!(
                     "We should never encounter a placeholder, infer, or bound type from ptr_metadata translation. Got: {tail_ty:?}"
@@ -804,7 +798,13 @@ impl<'tcx, 'ctx> ItemTransCtx<'tcx, 'ctx> {
             _ => unreachable!(),
         };
 
-        if item_meta
+        // Promoted MIR writes through these compiler wrappers when lowering
+        // a vec literal. Preserve compiler field indices and sibling types
+        // for borrow analyses, even when Rust visibility hid the layout.
+        let compiler_wrapper = self.t_ctx.translated.options.export_borrowck
+            && matches!(item_meta.opacity, ItemOpacity::Foreign)
+            && matches!(item_meta.lang_item.as_deref(), Some("maybe_uninit" | "manually_drop" | "maybe_dangling"));
+        if !compiler_wrapper && item_meta
             .opacity
             .with_content_visibility(contents_are_public)
             .is_opaque()

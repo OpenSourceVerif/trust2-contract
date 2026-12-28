@@ -2,9 +2,11 @@
 resolver = "3"
 members = [
     "cargo-verify",
+    "pipeline-viz",
     "trust2-contract",
     "trust2-contract-macros",
     "utils",
+    "ullbc-pcg",
 ]
 exclude = [
     "cargo-verify/tests/end-to-end/*",

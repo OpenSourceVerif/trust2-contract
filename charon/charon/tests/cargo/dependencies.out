@@ -64,6 +64,22 @@ where
     TypeConstraint0: TraitClause2::Output = T,
 = <opaque>
 
+// Full name: test_cargo_dependencies::main::{promoted_const}
+fn {promoted_const}() -> &'_ u32
+{
+    let _0: &'0 u32; // return
+    let _1: u32; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = const 1u32
+    _0 = &_1
+    return
+}
+
+// Full name: test_cargo_dependencies::main::{promoted_const}
+const {promoted_const}: &'_ u32 = {promoted_const}()
+
 // Full name: test_cargo_dependencies::main::silly_incr::closure
 struct closure {}
 
@@ -161,9 +177,6 @@ fn main()
     let _18: &'15 u32; // anonymous local
     let _19: Option<Arguments<'22>>[{built_in impl Sized for Arguments<'22>}]; // anonymous local
     let _20: &'25 u32; // anonymous local
-    let _21: &'28 u32; // anonymous local
-    let _22: &'36 u32; // anonymous local
-    let _23: u32; // anonymous local
 
     storage_live(_0)
     storage_live(_20)
@@ -185,12 +198,6 @@ fn main()
         storage_dead(_14)
         storage_dead(kind)
         unwind_continue
-    storage_live(_21)
-    storage_live(_22)
-    storage_live(_23)
-    _23 = const 1u32
-    _22 = &_23
-    _21 = move _22
     storage_dead(_3)
     storage_dead(_4)
     storage_dead(_2)
@@ -198,7 +205,7 @@ fn main()
     storage_live(_6)
     _6 = &x
     storage_live(_7)
-    _20 = move _21
+    _20 = copy {promoted_const}
     _7 = &(*_20)
     _5 = (move _6, move _7)
     storage_dead(_7)
@@ -239,9 +246,6 @@ fn main()
         storage_dead(_15)
         storage_dead(_14)
         storage_dead(kind)
-        storage_dead(_23)
-        storage_dead(_22)
-        storage_dead(_21)
         panic(core::panicking::assert_failed)
     }
     storage_dead(_12)
@@ -260,9 +264,6 @@ fn main()
     storage_dead(_15)
     storage_dead(_14)
     storage_dead(kind)
-    storage_dead(_23)
-    storage_dead(_22)
-    storage_dead(_21)
     return
 }
 

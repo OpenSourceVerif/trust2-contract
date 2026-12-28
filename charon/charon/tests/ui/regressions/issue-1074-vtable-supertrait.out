@@ -147,6 +147,22 @@ impl "impl_MyTrait_for_MyStruct" MyTrait for MyStruct {
     vtable: impl_MyTrait_for_MyStruct::{vtable}
 }
 
+// Full name: test_crate::main::{promoted_const}
+fn {promoted_const}() -> &'_ MyStruct
+{
+    let _0: &'0 MyStruct; // return
+    let _1: MyStruct; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = MyStruct {  }
+    _0 = &_1
+    return
+}
+
+// Full name: test_crate::main::{promoted_const}
+const {promoted_const}: &'_ MyStruct = {promoted_const}()
+
 // Full name: test_crate::main
 fn main()
 {
@@ -157,23 +173,14 @@ fn main()
     let _4: (); // anonymous local
     let _5: &'8 (dyn MyTrait + '9); // anonymous local
     let _6: &'10 MyStruct; // anonymous local
-    let _7: &'11 MyStruct; // anonymous local
-    let _8: &'18 MyStruct; // anonymous local
-    let _9: MyStruct; // anonymous local
 
-    storage_live(_7)
-    storage_live(_8)
-    storage_live(_9)
-    _9 = MyStruct {  }
-    _8 = &_9
-    _7 = move _8
     storage_live(_0)
     storage_live(_6)
     _0 = ()
     storage_live(x)
     storage_live(_2)
     storage_live(_3)
-    _6 = move _7
+    _6 = copy {promoted_const}
     _3 = &(*_6)
     _2 = &(*_3)
     x = unsize_cast<&'6 MyStruct, &'12 (dyn MyTrait + '13), &impl_MyTrait_for_MyStruct::{vtable}>(move _2)
@@ -190,9 +197,6 @@ fn main()
     _0 = ()
     storage_dead(x)
     storage_dead(_6)
-    storage_dead(_9)
-    storage_dead(_8)
-    storage_dead(_7)
     return
 }
 

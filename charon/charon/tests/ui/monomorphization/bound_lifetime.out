@@ -23,6 +23,22 @@ fn foo<'_0>(x: &'_0 u32) -> Option::<&'_ u32>
     return
 }
 
+// Full name: test_crate::main::{promoted_const}
+fn {promoted_const}() -> &'_ u32
+{
+    let _0: &'0 u32; // return
+    let _1: u32; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = const 42u32
+    _0 = &_1
+    return
+}
+
+// Full name: test_crate::main::{promoted_const}
+const {promoted_const}: &'_ u32 = {promoted_const}()
+
 // Full name: test_crate::main
 fn main()
 {
@@ -31,23 +47,14 @@ fn main()
     let _2: &'1 u32; // anonymous local
     let _3: &'2 u32; // anonymous local
     let _4: &'3 u32; // anonymous local
-    let _5: &'4 u32; // anonymous local
-    let _6: &'7 u32; // anonymous local
-    let _7: u32; // anonymous local
 
-    storage_live(_5)
-    storage_live(_6)
-    storage_live(_7)
-    _7 = const 42u32
-    _6 = &_7
-    _5 = move _6
     storage_live(_0)
     storage_live(_4)
     _0 = ()
     storage_live(_1)
     storage_live(_2)
     storage_live(_3)
-    _4 = move _5
+    _4 = copy {promoted_const}
     _3 = &(*_4)
     _2 = &(*_3)
     _1 = foo<'6>(move _2)
@@ -58,9 +65,6 @@ fn main()
     storage_dead(_1)
     _0 = ()
     storage_dead(_4)
-    storage_dead(_7)
-    storage_dead(_6)
-    storage_dead(_5)
     return
 }
 

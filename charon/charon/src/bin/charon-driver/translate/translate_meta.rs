@@ -143,7 +143,7 @@ impl<'tcx> TranslateCtx<'tcx> {
             let loc = smap.lookup_char_pos(pos);
             Loc {
                 line: loc.line,
-                col: loc.col_display,
+                col: loc.col.0,
             }
         };
         let beg = convert_loc(span.lo());

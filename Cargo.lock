@@ -234,6 +234,7 @@ dependencies = [
  "ocaml-format",
  "proc-macro-crate 3.5.0",
  "rustc_apfloat",
+ "serde",
  "serde_json",
  "similar-asserts",
  "tempfile",
@@ -261,7 +262,7 @@ checksum = "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801"
 
 [[package]]
 name = "charon"
-version = "0.1.227"
+version = "0.1.248"
 dependencies = [
  "annotate-snippets",
  "anstream 0.6.21",
@@ -952,6 +953,7 @@ dependencies = [
  "dashmap",
  "hashbrown 0.15.5",
  "once_cell",
+ "serde",
 ]
 
 [[package]]
@@ -1140,6 +1142,7 @@ dependencies = [
  "malachite-base",
  "malachite-nz",
  "malachite-q",
+ "serde",
 ]
 
 [[package]]
@@ -1151,6 +1154,7 @@ dependencies = [
  "itertools 0.14.0",
  "libm",
  "malachite-base",
+ "serde",
  "wide",
 ]
 
@@ -1164,6 +1168,7 @@ dependencies = [
  "libm",
  "malachite-base",
  "malachite-nz",
+ "serde",
 ]
 
 [[package]]
@@ -1382,6 +1387,24 @@ name = "pin-project-lite"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+
+[[package]]
+name = "pipeline-viz"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cargo-verify",
+ "charon",
+ "clap",
+ "proc-macro-crate 3.5.0",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+ "ullbc-pcg",
+ "utils",
+ "why3-ptree",
+]
 
 [[package]]
 name = "portable-atomic"
@@ -1684,7 +1707,7 @@ dependencies = [
 [[package]]
 name = "serde_state"
 version = "1.0.0"
-source = "git+https://github.com/Nadrieril/serde_state?branch=main#78055e2f2be94b27c58027854d151d87a75957cc"
+source = "git+https://github.com/Nadrieril/serde_state?rev=78055e2#78055e2f2be94b27c58027854d151d87a75957cc"
 dependencies = [
  "serde",
  "serde_state_derive",
@@ -1693,7 +1716,7 @@ dependencies = [
 [[package]]
 name = "serde_state_derive"
 version = "1.0.0"
-source = "git+https://github.com/Nadrieril/serde_state?branch=main#78055e2f2be94b27c58027854d151d87a75957cc"
+source = "git+https://github.com/Nadrieril/serde_state?rev=78055e2#78055e2f2be94b27c58027854d151d87a75957cc"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2065,6 +2088,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ullbc-pcg"
+version = "0.1.0"
+dependencies = [
+ "charon",
+ "charon-driver-bin-interface",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "union-find",
+]
+
+[[package]]
 name = "unicode-ident"
 version = "1.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2081,6 +2117,12 @@ name = "unicode-width"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4ac048d71ede7ee76d585517add45da530660ef4390e49b098733c6e897f254"
+
+[[package]]
+name = "union-find"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "039142448432983c34b64739f8526f8f233a1eec7a66e61b6ab29acfa781194e"
 
 [[package]]
 name = "ustr"
@@ -2105,8 +2147,11 @@ checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
 name = "utils"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "serde",
  "serde_json",
+ "tempfile",
+ "wait-timeout",
  "yansi",
 ]
 
@@ -2172,14 +2217,15 @@ dependencies = [
 
 [[package]]
 name = "why3-ptree"
-version = "0.3.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5be28ecd25c4cdd724e5b3b666ee60c8631ccba956c93081adba8aa431363f58"
+checksum = "5645d7bc758a085e049a85773471cdf89621fe8c7acd1046355d4e1e5b4824f0"
 dependencies = [
  "bumpalo",
  "internment",
  "malachite",
  "ocaml-format",
+ "serde",
 ]
 
 [[package]]

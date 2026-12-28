@@ -82,3 +82,31 @@ fn ptr_metadata() -> anyhow::Result<()> {
     compare_or_overwrite(str, &PathBuf::from("./tests/ptr-metadata.json"))?;
     Ok(())
 }
+
+#[test]
+fn inherited_vtable_associated_type_keeps_the_object_lifetime() -> anyhow::Result<()> {
+    let krate = translate_rust_text(
+        "pub trait Parent { type Item; }
+         pub trait Child<'a, T: 'a>: Parent<Item = &'a T> {}
+         pub struct Tail<'a, T: 'a>(pub dyn Child<'a, T> + 'a);",
+        &[],
+    )?;
+    let tail = krate
+        .type_decls
+        .iter()
+        .find(|d| repr_name(&krate, &d.item_meta.name).ends_with("::Tail"))
+        .unwrap();
+    let PtrMetadata::VTable(table) = &tail.ptr_metadata else {
+        panic!("expected vtable metadata")
+    };
+    let args = &table.generics;
+    assert!(matches!(args.regions[RegionId::ZERO], Region::Var(_)));
+    let [element, item] = args.types.raw.as_slice() else {
+        panic!("expected T and Parent::Item")
+    };
+    assert!(
+        matches!(item.kind(), TyKind::Ref(region, ty, RefKind::Shared)
+        if *region == args.regions[RegionId::ZERO] && ty == element)
+    );
+    Ok(())
+}

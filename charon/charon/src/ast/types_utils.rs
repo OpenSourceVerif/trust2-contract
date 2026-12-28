@@ -359,6 +359,23 @@ impl<T: AstVisitable> Binder<Binder<T>> {
     }
 }
 
+impl DynPredicate {
+    /// The object lifetime is encoded as an unquantified outlives bound on
+    /// the existential type. Trait argument lifetimes are separate predicates.
+    pub fn object_region(&self) -> Option<Region> {
+        let existential = self.binder.skip_binder.clone().move_under_binder();
+        let mut bounds = self.binder.params.types_outlive.iter().filter(|bound| {
+            bound.regions.is_empty() && bound.skip_binder.0 == existential
+        });
+        let region = bounds.next()?.skip_binder.1;
+        if bounds.next().is_some() {
+            return None;
+        }
+        // The region must escape both the predicate and existential binders.
+        region.move_from_under_binder()?.move_from_under_binder()
+    }
+}
+
 impl<T> RegionBinder<T> {
     /// Wrap the value in an empty region binder, shifting variables appropriately.
     pub fn empty(x: T) -> Self
@@ -846,6 +863,12 @@ impl Ty {
             TyKind::Slice(ty) | TyKind::Array(ty, _) => Some(ty),
             _ => None,
         }
+    }
+
+    pub fn is_empty_array(&self) -> bool {
+        matches!(self.kind(), TyKind::Array(_, length)
+            if matches!(length.kind, ConstantExprKind::Literal(Literal::Scalar(
+                ScalarValue::Unsigned(UIntTy::Usize, 0)))))
     }
 
     pub fn as_tuple(&self) -> Option<&IndexVec<TypeVarId, Ty>> {

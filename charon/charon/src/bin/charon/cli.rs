@@ -46,6 +46,10 @@ pub struct RustcArgs {
     #[command(flatten)]
     pub opts: CliOpts,
 
+    /// Optional directory where `charon-driver` writes MIR and ULLBC pipeline trace JSON files.
+    #[arg(long)]
+    pub trace_dir: Option<PathBuf>,
+
     /// Args that `rustc` accepts.
     #[arg(last = true)]
     pub rustc: Vec<String>,
@@ -56,6 +60,10 @@ pub struct RustcArgs {
 pub struct CargoArgs {
     #[command(flatten)]
     pub opts: CliOpts,
+
+    /// Optional directory where `charon-driver` writes MIR and ULLBC pipeline trace JSON files.
+    #[arg(long)]
+    pub trace_dir: Option<PathBuf>,
 
     /// Args that `cargo build` accepts.
     #[arg(last = true)]

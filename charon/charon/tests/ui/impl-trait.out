@@ -90,6 +90,22 @@ pub trait Foo<Self>
     vtable: test_crate::Foo::{vtable}<Self::Type>
 }
 
+// Full name: test_crate::{impl Foo for ()}::get_ty::{promoted_const}
+fn impl_Foo_for_unit::get_ty::{promoted_const}() -> &'_ u32
+{
+    let _0: &'0 u32; // return
+    let _1: u32; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = const 42u32
+    _0 = &_1
+    return
+}
+
+// Full name: test_crate::{impl Foo for ()}::get_ty::{promoted_const}
+const impl_Foo_for_unit::get_ty::{promoted_const}: &'_ u32 = impl_Foo_for_unit::get_ty::{promoted_const}()
+
 // Full name: test_crate::{impl Foo for ()}::get_ty
 pub fn get_ty<'_0>(self: &'_0 ()) -> &'_0 u32
 {
@@ -97,28 +113,16 @@ pub fn get_ty<'_0>(self: &'_0 ()) -> &'_0 u32
     let self: &'3 (); // arg #1
     let _2: &'4 u32; // anonymous local
     let _3: &'5 u32; // anonymous local
-    let _4: &'6 u32; // anonymous local
-    let _5: &'7 u32; // anonymous local
-    let _6: u32; // anonymous local
 
-    storage_live(_4)
-    storage_live(_5)
-    storage_live(_6)
-    _6 = const 42u32
-    _5 = &_6
-    _4 = move _5
     storage_live(_0)
     storage_live(_3)
     storage_live(_2)
-    _3 = move _4
+    _3 = copy impl_Foo_for_unit::get_ty::{promoted_const}
     _2 = &(*_3)
     _0 = &(*_2)
     storage_dead(_2)
     storage_dead(_3)
     storage_dead(self)
-    storage_dead(_6)
-    storage_dead(_5)
-    storage_dead(_4)
     return
 }
 
@@ -358,6 +362,20 @@ where
     non-dyn-compatible
 }
 
+fn test_crate::use_wrap::{promoted_const}() -> &'_ u32
+{
+    let _0: &'0 u32; // return
+    let _1: u32; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = const 42u32
+    _0 = &_1
+    return
+}
+
+const test_crate::use_wrap::{promoted_const}: &'_ u32 = test_crate::use_wrap::{promoted_const}()
+
 // Full name: test_crate::use_wrap
 pub fn use_wrap()
 {
@@ -369,9 +387,6 @@ pub fn use_wrap()
     let _5: &'16 u32; // anonymous local
     let _6: &'17 u32; // anonymous local
     let _7: &'18 u32; // anonymous local
-    let _8: &'19 u32; // anonymous local
-    let _9: &'27 u32; // anonymous local
-    let _10: u32; // anonymous local
 
     storage_live(_0)
     storage_live(_7)
@@ -380,34 +395,22 @@ pub fn use_wrap()
     f = wrap<u32>[{built_in impl Sized for u32}]()
     ↳⚡ storage_dead(_7)
         unwind_continue
-    storage_live(_8)
-    storage_live(_9)
-    storage_live(_10)
-    _10 = const 42u32
-    _9 = &_10
-    _8 = move _9
     storage_live(_2)
     storage_live(_3)
     _3 = move f
     storage_live(_4)
     storage_live(_5)
     storage_live(_6)
-    _7 = move _8
+    _7 = copy test_crate::use_wrap::{promoted_const}
     _6 = &(*_7)
     _5 = &(*_6)
     _4 = (move _5,)
     _2 = call_once<'23, u32>[{built_in impl Sized for u32}](move _3, move _4)
     ↳⚡ conditional_drop[drop_glue<'24, u32>[{built_in impl Sized for u32}]] _3
         ↳⚡ storage_dead(_7)
-            storage_dead(_10)
-            storage_dead(_9)
-            storage_dead(_8)
             unwind_terminate
         conditional_drop[drop_glue<'26, u32>[{built_in impl Sized for u32}]] f
         ↳⚡ storage_dead(_7)
-            storage_dead(_10)
-            storage_dead(_9)
-            storage_dead(_8)
             unwind_terminate
         storage_dead(_7)
         unwind_continue
@@ -422,9 +425,6 @@ pub fn use_wrap()
         unwind_continue
     storage_dead(f)
     storage_dead(_7)
-    storage_dead(_10)
-    storage_dead(_9)
-    storage_dead(_8)
     return
 }
 

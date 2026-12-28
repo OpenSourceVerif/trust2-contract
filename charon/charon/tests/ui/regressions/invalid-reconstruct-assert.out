@@ -564,6 +564,24 @@ where
     }
 }
 
+// Full name: test_crate::main::closure::{promoted_const}
+fn {promoted_const}() -> &'_ u32
+{
+    let _0: &'0 u32; // return
+    let _1: u32; // anonymous local
+
+    bb0: {
+        storage_live(_0);
+        storage_live(_1);
+        _1 = const 3u32;
+        _0 = &_1;
+        return;
+    }
+}
+
+// Full name: test_crate::main::closure::{promoted_const}
+const {promoted_const}: &'_ u32 = {promoted_const}()
+
 // Full name: test_crate::main::closure
 struct closure {}
 
@@ -578,17 +596,8 @@ fn call_mut<'_0, '_1>(_1: &'_1 mut closure, tupled_args: (&'_0 u32,)) -> Orderin
     let _5: &'4 u32; // anonymous local
     let _6: &'5 u32; // anonymous local
     let _7: &'6 u32; // anonymous local
-    let _8: &'7 u32; // anonymous local
-    let _9: &'12 u32; // anonymous local
-    let _10: u32; // anonymous local
 
     bb0: {
-        storage_live(_8);
-        storage_live(_9);
-        storage_live(_10);
-        _10 = const 3u32;
-        _9 = &_10;
-        _8 = move _9;
         storage_live(_0);
         storage_live(x);
         storage_live(_7);
@@ -597,7 +606,7 @@ fn call_mut<'_0, '_1>(_1: &'_1 mut closure, tupled_args: (&'_0 u32,)) -> Orderin
         _4 = &(*x);
         storage_live(_5);
         storage_live(_6);
-        _7 = move _8;
+        _7 = copy {promoted_const};
         _6 = &(*_7);
         _5 = &(*_6);
         _0 = cmp<'10, '11>(move _4, move _5) -> bb2 (unwind: bb1);
@@ -608,9 +617,6 @@ fn call_mut<'_0, '_1>(_1: &'_1 mut closure, tupled_args: (&'_0 u32,)) -> Orderin
         storage_dead(x);
         storage_dead(tupled_args);
         storage_dead(_1);
-        storage_dead(_10);
-        storage_dead(_9);
-        storage_dead(_8);
         unwind_continue;
     }
 
@@ -622,9 +628,6 @@ fn call_mut<'_0, '_1>(_1: &'_1 mut closure, tupled_args: (&'_0 u32,)) -> Orderin
         storage_dead(x);
         storage_dead(tupled_args);
         storage_dead(_1);
-        storage_dead(_10);
-        storage_dead(_9);
-        storage_dead(_8);
         return;
     }
 }

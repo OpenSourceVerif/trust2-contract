@@ -127,6 +127,22 @@ where
     return
 }
 
+// Full name: test_crate::main::{promoted_const}
+fn {promoted_const}() -> &'_ i32
+{
+    let _0: &'0 i32; // return
+    let _1: i32; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = const 42i32
+    _0 = &_1
+    return
+}
+
+// Full name: test_crate::main::{promoted_const}
+const {promoted_const}: &'_ i32 = {promoted_const}()
+
 // Full name: test_crate::main
 fn main()
 {
@@ -148,9 +164,6 @@ fn main()
     let _15: &'6 i32; // anonymous local
     let _16: &'7 i32; // anonymous local
     let _17: &'8 i32; // anonymous local
-    let _18: &'13 i32; // anonymous local
-    let _19: &'15 i32; // anonymous local
-    let _20: i32; // anonymous local
 
     storage_live(_0)
     storage_live(_17)
@@ -190,9 +203,6 @@ fn main()
     _9 = Foo(const 42u32, move _11)
     ↳⚡ conditional_drop[impl_Destruct_for_String::drop_glue<'9>] _11
         ↳⚡ storage_dead(_17)
-            storage_dead(_20)
-            storage_dead(_19)
-            storage_dead(_18)
             unwind_terminate
         storage_dead(_17)
         unwind_continue
@@ -201,12 +211,6 @@ fn main()
     conditional_drop[impl_Destruct_for_Foo::drop_glue<'10>] _9
     ↳⚡ storage_dead(_17)
         unwind_continue
-    storage_live(_18)
-    storage_live(_19)
-    storage_live(_20)
-    _20 = const 42i32
-    _19 = &_20
-    _18 = move _19
     storage_dead(_9)
     storage_live(f_12)
     f_12 = const Variant<'12, i32>[{built_in impl Sized for i32}]
@@ -215,7 +219,7 @@ fn main()
     _14 = copy f_12
     storage_live(_15)
     storage_live(_16)
-    _17 = move _18
+    _17 = copy {promoted_const}
     _16 = &(*_17)
     _15 = &(*_16)
     _13 = Variant<'14, i32>[{built_in impl Sized for i32}](move _15)
@@ -231,9 +235,6 @@ fn main()
     storage_dead(f_4)
     storage_dead(f_1)
     storage_dead(_17)
-    storage_dead(_20)
-    storage_dead(_19)
-    storage_dead(_18)
     return
 }
 

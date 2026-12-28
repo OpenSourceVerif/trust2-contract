@@ -241,6 +241,13 @@ and projection_elem =
           - [from]
           - [to]
           - [from_end] *)
+  | ConstantIndex of operand * int * bool
+      (** A constant MIR index, with the minimum length proved by the pattern.
+
+          Fields:
+          - [offset]
+          - [min_length]
+          - [from_end] *)
 
 (** TODO: we could factor out [Rvalue] and function calls (for LLBC, not ULLBC).
     We can also factor out the unops, binops with the function calls. TODO: move

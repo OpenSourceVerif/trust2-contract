@@ -100,6 +100,20 @@ impl<A> "impl_Destruct_for_tuple" Destruct for (A,) {
     non-dyn-compatible
 }
 
+fn test_crate::main::{promoted_const}() -> &'_ i32
+{
+    let _0: &'0 i32; // return
+    let _1: i32; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = const 42i32
+    _0 = &_1
+    return
+}
+
+const test_crate::main::{promoted_const}: &'_ i32 = test_crate::main::{promoted_const}()
+
 // Full name: test_crate::LendingIterator
 pub trait LendingIterator<Self>
 {
@@ -471,6 +485,20 @@ impl<'_0, '_1> "impl_FnMut_tuple_for_closure" FnMut<(&'_ i32,)> for closure<'_0>
     non-dyn-compatible
 }
 
+fn test_crate::main::{promoted_const}#1() -> &'_ i32
+{
+    let _0: &'0 i32; // return
+    let _1: i32; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = const 42i32
+    _0 = &_1
+    return
+}
+
+const test_crate::main::{promoted_const}#1: &'_ i32 = test_crate::main::{promoted_const}#1()
+
 // Full name: test_crate::main
 pub fn main()
 {
@@ -500,19 +528,7 @@ pub fn main()
     let _23: Option<Arguments<'35>>[{built_in impl Sized for Arguments<'35>}]; // anonymous local
     let _24: &'38 i32; // anonymous local
     let _25: &'39 i32; // anonymous local
-    let _26: &'40 i32; // anonymous local
-    let _27: &'95 i32; // anonymous local
-    let _28: &'103 i32; // anonymous local
-    let _29: i32; // anonymous local
-    let _30: &'104 i32; // anonymous local
-    let _31: i32; // anonymous local
 
-    storage_live(_26)
-    storage_live(_28)
-    storage_live(_29)
-    _29 = const 42i32
-    _28 = &_29
-    _26 = move _28
     storage_live(_0)
     storage_live(_24)
     storage_live(_25)
@@ -521,7 +537,7 @@ pub fn main()
     x = const 42i32
     storage_live(iter)
     storage_live(_3)
-    _25 = move _26
+    _25 = copy test_crate::main::{promoted_const}#1
     _3 = &(*_25)
     iter = Option::Some { 0: move _3 }
     storage_dead(_3)
@@ -546,12 +562,6 @@ pub fn main()
         storage_dead(_18)
         storage_dead(kind)
         unwind_continue
-    storage_live(_27)
-    storage_live(_30)
-    storage_live(_31)
-    _31 = const 42i32
-    _30 = &_31
-    _27 = move _30
     storage_dead(_7)
     storage_dead(_6)
     storage_dead(_5)
@@ -559,7 +569,7 @@ pub fn main()
     storage_live(_10)
     _10 = &sum
     storage_live(_11)
-    _24 = move _27
+    _24 = copy test_crate::main::{promoted_const}
     _11 = &(*_24)
     _9 = (move _10, move _11)
     storage_dead(_11)
@@ -601,12 +611,6 @@ pub fn main()
         storage_dead(_19)
         storage_dead(_18)
         storage_dead(kind)
-        storage_dead(_31)
-        storage_dead(_30)
-        storage_dead(_29)
-        storage_dead(_28)
-        storage_dead(_27)
-        storage_dead(_26)
         panic(core::panicking::assert_failed)
     }
     storage_dead(_16)
@@ -628,12 +632,6 @@ pub fn main()
     storage_dead(_19)
     storage_dead(_18)
     storage_dead(kind)
-    storage_dead(_31)
-    storage_dead(_30)
-    storage_dead(_29)
-    storage_dead(_28)
-    storage_dead(_27)
-    storage_dead(_26)
     return
 }
 

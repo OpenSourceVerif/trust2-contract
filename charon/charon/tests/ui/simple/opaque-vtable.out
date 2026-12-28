@@ -45,6 +45,22 @@ fn use_debug<'_0>(_d: &'_0 (dyn Trait + '_0))
     return
 }
 
+// Full name: test_crate::main::{promoted_const}
+fn {promoted_const}() -> &'_ ()
+{
+    let _0: &'0 (); // return
+    let _1: (); // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = ()
+    _0 = &_1
+    return
+}
+
+// Full name: test_crate::main::{promoted_const}
+const {promoted_const}: &'_ () = {promoted_const}()
+
 // Full name: test_crate::main
 fn main()
 {
@@ -54,16 +70,7 @@ fn main()
     let _3: &'6 (); // anonymous local
     let _4: &'7 (); // anonymous local
     let _5: &'8 (); // anonymous local
-    let _6: &'9 (); // anonymous local
-    let _7: &'14 (); // anonymous local
-    let _8: (); // anonymous local
 
-    storage_live(_6)
-    storage_live(_7)
-    storage_live(_8)
-    _8 = ()
-    _7 = &_8
-    _6 = move _7
     storage_live(_0)
     storage_live(_5)
     _0 = ()
@@ -71,7 +78,7 @@ fn main()
     storage_live(_2)
     storage_live(_3)
     storage_live(_4)
-    _5 = move _6
+    _5 = copy {promoted_const}
     _4 = &(*_5)
     _3 = &(*_4)
     _2 = unsize_cast<&'6 (), &'10 (dyn Trait + '11), &impl_Trait_for_unit::{vtable}>(move _3)
@@ -84,9 +91,6 @@ fn main()
     storage_dead(_1)
     _0 = ()
     storage_dead(_5)
-    storage_dead(_8)
-    storage_dead(_7)
-    storage_dead(_6)
     return
 }
 

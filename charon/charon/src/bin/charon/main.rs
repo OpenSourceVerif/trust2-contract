@@ -73,28 +73,30 @@ where
         }
         Charon::Cargo(subcmd_cargo) => {
             let mut options = subcmd_cargo.opts;
+            let trace_dir = subcmd_cargo.trace_dir;
             let targets = std::mem::take(&mut options.targets);
             if targets.is_empty() {
-                translate_with_cargo(options, subcmd_cargo.cargo)?
+                translate_with_cargo(options, subcmd_cargo.cargo, trace_dir.as_deref())?
             } else {
                 translate_multi_target(targets, options, |opts: CliOpts, target: &str| {
                     let mut cargo_args = subcmd_cargo.cargo.clone();
                     cargo_args.extend(["--target".to_owned(), target.to_owned()]);
-                    translate_with_cargo(opts, cargo_args)
+                    translate_with_cargo(opts, cargo_args, trace_dir.as_deref())
                 })?
             }
         }
         Charon::Rustc(mut subcmd_rustc) => {
             let mut options = subcmd_rustc.opts;
+            let trace_dir = subcmd_rustc.trace_dir;
             options.rustc_args.append(&mut subcmd_rustc.rustc);
             let targets = std::mem::take(&mut options.targets);
             if targets.is_empty() {
-                translate_without_cargo(options)?
+                translate_without_cargo(options, trace_dir.as_deref())?
             } else {
                 translate_multi_target(targets, options, |mut opts: CliOpts, target: &str| {
                     opts.rustc_args
                         .extend(["--target".to_owned(), target.to_owned()]);
-                    translate_without_cargo(opts)
+                    translate_without_cargo(opts, trace_dir.as_deref())
                 })?
             }
         }
@@ -201,6 +203,7 @@ fn translate_multi_target(
 fn translate_with_cargo(
     mut options: CliOpts,
     cargo_args: Vec<String>,
+    trace_dir: Option<&std::path::Path>,
 ) -> anyhow::Result<ExitStatus> {
     ensure_rustup();
     if let Some(toml) = toml_config::read_toml() {
@@ -214,6 +217,9 @@ fn translate_with_cargo(
     cmd.env("CHARON_USING_CARGO", "1");
     cmd.env_remove("CARGO_PRIMARY_PACKAGE");
     cmd.env(CHARON_ARGS, serde_json::to_string(&options).unwrap());
+    if let Some(dir) = trace_dir {
+        cmd.env(charon_lib::trace::CHARON_TRACE_DIR, dir);
+    }
     cmd.arg("build");
     if arg_value(&cargo_args, "--target").is_none() {
         // Make sure the build target is explicitly set. This is needed to detect which crates are
@@ -230,7 +236,10 @@ fn translate_with_cargo(
         .expect("failed to wait for cargo?"))
 }
 
-fn translate_without_cargo(mut options: CliOpts) -> anyhow::Result<ExitStatus> {
+fn translate_without_cargo(
+    mut options: CliOpts,
+    trace_dir: Option<&std::path::Path>,
+) -> anyhow::Result<ExitStatus> {
     ensure_rustup();
     options.validate()?;
     let mut cmd = toolchain::driver_cmd()?;
@@ -246,6 +255,9 @@ fn translate_without_cargo(mut options: CliOpts) -> anyhow::Result<ExitStatus> {
     }
     cmd.args(std::mem::take(&mut options.rustc_args));
     cmd.env(CHARON_ARGS, serde_json::to_string(&options).unwrap());
+    if let Some(dir) = trace_dir {
+        cmd.env(charon_lib::trace::CHARON_TRACE_DIR, dir);
+    }
     Ok(cmd
         .spawn()
         .expect("could not run charon-driver")

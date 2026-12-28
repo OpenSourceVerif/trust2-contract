@@ -18,6 +18,26 @@ include Generated_OfJson
 
 let option_list_of_json of_json = list_of_json (option_of_json of_json)
 
+let upgrade_checkpoint_loop_heads json =
+  let map_field name f = function
+    | `Assoc fields ->
+        `Assoc
+          (List.map
+             (fun (key, value) -> (key, if key = name then f value else value))
+             fields)
+    | other -> other
+  in
+  let add_default = function
+    | `Assoc fields when not (List.mem_assoc "mir_checkpoint_loop_heads" fields)
+      -> `Assoc (fields @ [ ("mir_checkpoint_loop_heads", `List []) ])
+    | other -> other
+  in
+  map_field "borrowck"
+    (map_field "bodies" (function
+      | `List bodies -> `List (List.map add_default bodies)
+      | other -> other))
+    json
+
 let crate_of_json (js : json) : (crate, string) result =
   match js with
   | `Assoc [ ("charon_version", charon_version); ("translated", translated) ]
@@ -25,8 +45,12 @@ let crate_of_json (js : json) : (crate, string) result =
     ->
       (* Ensure the version is the one we support. *)
       let* charon_version = string_of_json () charon_version in
+      let previous = String.equal charon_version "0.1.244" in
       if
-        not (String.equal charon_version CharonVersion.supported_charon_version)
+        not
+          (previous
+          || String.equal charon_version CharonVersion.supported_charon_version
+          )
       then
         Format.kasprintf Result.error
           "Incompatible version of charon: this program supports llbc emitted \
@@ -34,6 +58,10 @@ let crate_of_json (js : json) : (crate, string) result =
           CharonVersion.supported_charon_version charon_version
       else
         let ctx = empty_of_json_ctx in
+        let translated =
+          if previous then upgrade_checkpoint_loop_heads translated
+          else translated
+        in
         let* crate = translated_crate_of_json ctx translated in
         Ok
           {

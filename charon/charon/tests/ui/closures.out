@@ -2749,6 +2749,22 @@ pub fn test_array_map(x: [i32; 256usize]) -> [i32; 256usize]
     return
 }
 
+// Full name: test_crate::test_fnmut_with_ref::{promoted_const}
+fn {promoted_const}() -> &'_ usize
+{
+    let _0: &'0 usize; // return
+    let _1: usize; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = const 15usize
+    _0 = &_1
+    return
+}
+
+// Full name: test_crate::test_fnmut_with_ref::{promoted_const}
+const {promoted_const}: &'_ usize = {promoted_const}()
+
 struct test_crate::test_fnmut_with_ref::closure<'_0> {
   &'_0 mut usize,
 }
@@ -2796,16 +2812,7 @@ fn test_fnmut_with_ref()
     let _7: &'11 usize; // anonymous local
     let _8: &'12 usize; // anonymous local
     let _9: &'13 usize; // anonymous local
-    let _10: &'15 usize; // anonymous local
-    let _11: &'24 usize; // anonymous local
-    let _12: usize; // anonymous local
 
-    storage_live(_10)
-    storage_live(_11)
-    storage_live(_12)
-    _12 = const 15usize
-    _11 = &_12
-    _10 = move _11
     storage_live(_0)
     storage_live(_9)
     _0 = ()
@@ -2822,7 +2829,7 @@ fn test_fnmut_with_ref()
     storage_live(_6)
     storage_live(_7)
     storage_live(_8)
-    _9 = move _10
+    _9 = copy {promoted_const}
     _8 = &(*_9)
     _7 = &(*_8)
     _6 = (move _7,)
@@ -2838,9 +2845,6 @@ fn test_fnmut_with_ref()
     storage_dead(closure)
     storage_dead(sum)
     storage_dead(_9)
-    storage_dead(_12)
-    storage_dead(_11)
-    storage_dead(_10)
     return
 }
 

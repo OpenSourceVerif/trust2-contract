@@ -5,6 +5,14 @@ trust2-contract lets you attach preconditions, postconditions, type invariants, 
 
 Contracts are verified statically. In an ordinary build, contract annotations are simply removed.
 
+## Manual
+
+Research workspace: [Open the website](https://opensourceverif.github.io/trust2-contract-sites/) (repository: [OpenSourceVerif/trust2-contract-sites](https://github.com/OpenSourceVerif/trust2-contract-sites)).
+
+Read the user guide and specification reference: [English](https://opensourceverif.github.io/trust2-contract/en/introduction.html) · [简体中文](https://opensourceverif.github.io/trust2-contract/zh/introduction.html) (sources: [English](docs/specification-reference/src/en/introduction.md) · [简体中文](docs/specification-reference/src/zh/introduction.md)).
+
+For local building and browsing (`docs/specification-reference/book/index.html`), see [the manual README](docs/specification-reference/README.md).
+
 ## Example
 
 ```rs
@@ -42,7 +50,6 @@ Leaving directory '/tmp/.tmpj8g1QI'
 ## Platform Support
 
 - Linux AMD64
-- Linux ARM64
 - macOS AMD64
 - macOS ARM64
 

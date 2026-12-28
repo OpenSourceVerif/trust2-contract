@@ -14,6 +14,7 @@ impl Transform {
         let panic_terminator = TerminatorKind::Abort(AbortKind::Panic(Some(panic_name)));
 
         // Collect and remove the functions that we want to inline.
+        let export_borrowck = ctx.translated.borrowck.is_some();
         let to_inline = ctx
             .translated
             .fun_decls
@@ -30,7 +31,10 @@ impl Transform {
                     let is_anon_const_initializer = decl
                         .is_global_initializer
                         .and_then(|gid| ctx.translated.global_decls.get(gid))
-                        .is_some_and(|gdecl| matches!(gdecl.global_kind, GlobalKind::AnonConst));
+                        .is_some_and(|gdecl| {
+                            matches!(gdecl.global_kind, GlobalKind::AnonConst)
+                                && !super::anon_const_to_call::preserves_promotion(gdecl, export_borrowck)
+                        });
                     let is_vec_construction_fn = decl.item_meta.lang_item.as_deref()
                         == Some(builtins::BOX_ASSUME_INIT_INTO_VEC_UNSAFE);
                     is_local_panic_fn

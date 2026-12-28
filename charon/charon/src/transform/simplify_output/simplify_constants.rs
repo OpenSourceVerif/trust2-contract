@@ -167,6 +167,48 @@ impl UllbcPass for Transform {
     }
 
     fn transform_function(&self, ctx: &mut TransformCtx, fun_decl: &mut FunDecl) {
+        let mut facts = fun_decl
+            .body
+            .as_unstructured()
+            .and_then(|b| crate::transform::borrowck::take(ctx, b));
+        if let (Some(info), Some(body)) = (facts.as_mut(), fun_decl.body.as_unstructured_mut()) {
+            // Keep the compiler's assignment boundary for a scalar reference
+            // into an immutable static. A temporary would turn one constant
+            // projection into a synthetic borrow followed by a move.
+            for point in &info.points {
+                let Some(constant) = info.static_constants.iter()
+                    .find(|constant| Some(constant.mir_origin) == point.mir_origin)
+                else { continue };
+                let Some(statement) = body.body.get_mut(point.location.block)
+                    .and_then(|block| block.statements.get_mut(point.location.statement_index))
+                else { continue };
+                if let StatementKind::Assign(_, rvalue @ Rvalue::Use(Operand::Const(_), _)) = &mut statement.kind
+                    && let Rvalue::Use(Operand::Const(operand), _) = rvalue
+                    && let ConstantExprKind::Ref(referent, None) = &operand.kind
+                    && let ConstantExprKind::Global(global) = &referent.kind
+                    && global.id == constant.global
+                {
+                    *rvalue = Rvalue::Ref {
+                        place: Place::new_global(global.clone(), referent.ty.clone()),
+                        kind: BorrowKind::Shared,
+                        ptr_metadata: Operand::mk_const_unit(),
+                    };
+                }
+            }
+            // A global operand becomes a copy at the same program point.
+            // Const parameters and function items stay operands. These cases
+            // neither insert a temporary nor move a borrow-checking location.
+            body.dyn_visit_in_body(|c: &ConstantExpr| {
+                if !(matches!(c.kind, ConstantExprKind::Literal(_)
+                    | ConstantExprKind::Global(_) | ConstantExprKind::Var(_) | ConstantExprKind::FnDef(_))
+                    || (c.ty.is_unit() && c.kind.is_adt()))
+                {
+                    info.unsupported.get_or_insert(
+                        "borrowck: non-literal constant lowering is not yet adapted".into(),
+                    );
+                }
+            });
+        }
         fun_decl.transform_ullbc_operands(ctx, transform_operand);
         if let Some(body) = fun_decl.body.as_unstructured_mut() {
             for block in body.body.iter_mut() {
@@ -187,6 +229,9 @@ impl UllbcPass for Transform {
                     });
                 });
             }
+        }
+        if let Some(body) = fun_decl.body.as_unstructured() {
+            crate::transform::borrowck::put(ctx, body, facts);
         }
     }
 }

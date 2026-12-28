@@ -13,6 +13,22 @@ fn CONST() -> usize
 // Full name: test_crate::constant::CONST
 const CONST: usize = CONST()
 
+// Full name: test_crate::constant::{promoted_const}
+fn {promoted_const}() -> &'_ usize
+{
+    let _0: &'0 usize; // return
+    let _1: usize; // anonymous local
+
+    storage_live(_0)
+    storage_live(_1)
+    _1 = copy CONST
+    _0 = &_1
+    return
+}
+
+// Full name: test_crate::constant::{promoted_const}
+const {promoted_const}: &'_ usize = {promoted_const}()
+
 // Full name: test_crate::constant
 fn constant()
 {
@@ -22,23 +38,14 @@ fn constant()
     let _ref_mut: &'3 mut usize; // local
     let _4: usize; // anonymous local
     let _5: &'4 usize; // anonymous local
-    let _6: &'5 usize; // anonymous local
-    let _7: &'6 usize; // anonymous local
-    let _8: usize; // anonymous local
 
-    storage_live(_6)
-    storage_live(_7)
-    storage_live(_8)
-    _8 = copy CONST
-    _7 = &_8
-    _6 = move _7
     storage_live(_0)
     storage_live(_5)
     _0 = ()
     storage_live(_val)
     _val = copy CONST
     storage_live(_ref)
-    _5 = move _6
+    _5 = copy {promoted_const}
     _ref = &(*_5)
     storage_live(_ref_mut)
     storage_live(_4)
@@ -50,9 +57,6 @@ fn constant()
     storage_dead(_ref)
     storage_dead(_val)
     storage_dead(_5)
-    storage_dead(_8)
-    storage_dead(_7)
-    storage_dead(_6)
     return
 }
 

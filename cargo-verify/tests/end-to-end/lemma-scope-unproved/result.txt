@@ -1,0 +1,7 @@
+exit status: ExitStatus(unix_wait_status(256))
+
+[lemma_scope_unproved]
+__trust2_lemma_check''_lemma_scope_unproved: ✅
+__trust2_lemma_check''_lemma_scope_unproved''_rejects_the_local_premise: ✅
+rejects_the_local_premise''_lemma_scope_unproved: ❌
+

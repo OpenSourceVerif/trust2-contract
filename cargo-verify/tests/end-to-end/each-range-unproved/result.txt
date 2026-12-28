@@ -1,0 +1,5 @@
+exit status: ExitStatus(unix_wait_status(256))
+
+[each_range_unproved]
+nonempty_range_with_shadowing''_each_range_unproved: ❌
+
