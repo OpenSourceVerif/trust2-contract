@@ -93,15 +93,16 @@ Only calls through `abs_nonnegative` use this specification. Direct calls to `i3
 ## Ghost inputs and results
 
 Use `#[ghost(...)]` above the contract attributes to declare proof-only scalar inputs and,
-optionally, one result. The result has an explicit witness. Its binder (here `value`)
-names the ordinary return value in the witness expression.
+optionally, one or more ghost results. Each result has an explicit witness whose binder
+(here `value`) names the ordinary return value in the witness expression. Later witness
+expressions may also reference earlier ghost outputs.
 
 ```rust,ignore
 use trust2_contract::prelude::*;
 
-#[ghost(expected: i32 => witness: i32 = |value| value)]
-#[precondition(x == expected)]
-#[postcondition(|r| r == expected && witness == r)]
+#[ghost(offset: i32 => shifted: i32 = |value| value + offset, positive: bool = |value| shifted > 0)]
+#[precondition(x >= 0 && x <= 100 && offset >= 1 && offset <= 100)]
+#[postcondition(|r| r == x && shifted == r + offset && positive)]
 pub fn checked(x: i32) -> i32 {
     x
 }
@@ -109,29 +110,35 @@ pub fn checked(x: i32) -> i32 {
 #[ghost]
 #[postcondition(|r| r == 7)]
 pub fn caller() -> i32 {
-    ghost!(let (answer, proof_value) = checked(7); 7);
-    contract_assert!(proof_value == 7);
+    ghost!(let (answer, shifted, positive) = checked(7); 2 + 1);
+    contract_assert!(positive && shifted == 10);
     answer
 }
 ```
 
 Inside a function annotated with `#[ghost]`, use `ghost!(let r = f(x); g);` for a call
-with ghost inputs and no ghost result. For a function with only a ghost result, use
-`ghost!(let (r, g) = f(x));`. Ghost parameters are available in the callee's preconditions,
-postconditions, and inline assertions or assumptions. A ghost result is available in the
-callee's postconditions. The caller's binding is visible after the call in its enclosing
-block, in inline assertions or assumptions and as an input to another ghost call.
-Ghost bindings have lexical scope in these proof contexts. A Rust binding with the same
-name shadows the ghost binding within the Rust binding's scope.
+with ghost inputs and no ghost results. For a function with one or more ghost results, use
+`ghost!(let (r, g1, g2) = f(x); ...);` (omitting the semicolon and trailing inputs when
+the callee takes no ghost inputs). Ghost parameters are available in the callee's
+preconditions, postconditions, and inline proof annotations (`contract_assert!`,
+`contract_assume!`, `split_case!`, `loop_invariant!`, `instantiate!`, and `apply!`).
+Ghost results are available in the callee's postconditions. The caller's bindings are
+visible after the call in their enclosing block, in inline proof annotations, and as
+inputs to subsequent ghost calls. Ghost bindings have lexical scope in these proof
+contexts. A Rust binding with the same name shadows the ghost binding within the Rust
+binding's scope.
 
-Ghost arguments and witnesses are scalar names or literals. Supported ghost types are
-`bool`, `char`, and the fixed-width signed and unsigned Rust integers. Ghost signatures
-apply to safe, synchronous, non-generic Rust functions with bodies. Write ghost calls and
-proof annotations directly in the annotated function or its nested blocks.
+Ghost arguments and witnesses accept pure scalar expressions over variables and literals,
+using unary `!` and `-`, arithmetic, bitwise, comparison, and Boolean binary operators,
+and `if`/`else` expressions. Supported ghost types are `bool`, `char`, and the fixed-width
+signed and unsigned Rust integers. Ghost signatures apply to safe, synchronous,
+non-generic Rust functions with bodies. Write ghost calls and proof annotations directly
+in the annotated function or its nested blocks.
 
 The verification build passes the ghost inputs and proves the postconditions for the
-computed witness. Ordinary builds retain the original Rust signature and execute the
-ordinary call once. Ghost operands, witnesses, and proof bindings are erased.
+computed witnesses (including arithmetic checks on compound ghost expressions). Ordinary
+builds retain the original Rust signature and execute the ordinary call once. Ghost
+operands, witnesses, and proof bindings are erased.
 
 {{#rule contract.function.boundary}}
 

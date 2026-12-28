@@ -111,3 +111,32 @@ pub fn use_abs(x: i32) -> i32 {
 ```
 
 契约只作用于新入口 `abs_nonnegative`。直接调用 `i32::abs` 不会使用这份契约。验证采用 `#[trusted]` 的签名限制和语义，调用方证明前置条件，目标函数的后置条件由声明者保证。
+
+## 幽灵输入与输出
+
+在契约属性之前使用 `#[ghost(...)]` 可以声明仅用于证明的标量入参，以及零个或多个幽灵输出。每个输出给出显式见证表达式，其中的绑定名（下例中的 `value`）表示普通返回值；后续输出的见证表达式也可以引用前面声明的幽灵输出。
+
+```rust,ignore
+use trust2_contract::prelude::*;
+
+#[ghost(offset: i32 => shifted: i32 = |value| value + offset, positive: bool = |value| shifted > 0)]
+#[precondition(x >= 0 && x <= 100 && offset >= 1 && offset <= 100)]
+#[postcondition(|r| r == x && shifted == r + offset && positive)]
+pub fn checked(x: i32) -> i32 {
+    x
+}
+
+#[ghost]
+#[postcondition(|r| r == 7)]
+pub fn caller() -> i32 {
+    ghost!(let (answer, shifted, positive) = checked(7); 2 + 1);
+    contract_assert!(positive && shifted == 10);
+    answer
+}
+```
+
+在带 `#[ghost]` 标注的函数内，调用带幽灵入参且无幽灵输出的函数可写 `ghost!(let r = f(x); g);`；调用带一个或多个幽灵输出的函数可写 `ghost!(let (r, g1, g2) = f(x); ...);`（无幽灵入参时省略分号和后续参数）。幽灵参数在被调函数的前置条件、后置条件以及行内证明标注（`contract_assert!`、`contract_assume!`、`split_case!`、`loop_invariant!`、`instantiate!` 和 `apply!`）中可见；幽灵输出在被调函数的后置条件中可见。调用点接收的幽灵绑定在所在语句块后续的行内证明标注及后续幽灵调用中可见，遵循词法作用域，同名的普通 Rust 绑定在其作用域内会遮蔽幽灵绑定。
+
+幽灵实参与见证表达式支持基于变量和字面量的纯标量复合表达式，包括一元 `!` 与 `-`、算术/位/比较/布尔二元运算以及 `if`/`else`。支持的幽灵类型为 `bool`、`char` 和定宽有符号/无符号整数。幽灵签名适用于带函数体的安全、非泛型同步 Rust 函数。
+
+验证构建会传入幽灵入参，并针对计算出的见证证明后置条件（同时检查复合幽灵表达式中的算术条件）。普通构建保留原 Rust 签名并仅执行一次普通调用，所有幽灵参数、见证与绑定都会被擦除。

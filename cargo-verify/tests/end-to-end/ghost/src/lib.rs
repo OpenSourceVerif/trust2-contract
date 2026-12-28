@@ -49,6 +49,41 @@ pub fn restore_ghost_binding() {
     contract_assert!(g == 0);
 }
 
+#[ghost(offset: i32 => shifted: i32 = |value| value + offset, positive: bool = |value| shifted > 0 && value >= 0)]
+#[precondition(x >= 0 && x <= 100 && offset >= 1 && offset <= 100)]
+#[postcondition(|r| r == x && shifted == r + offset && shifted >= offset && positive)]
+pub fn multi_output(x: i32) -> i32 {
+    x
+}
+
+lemma! {
+    ghost_positive_bound(a: i32, b: i32)
+    requires a >= 0 && b > 0;
+    ensures a >= 0 && b >= 1;
+}
+
+#[ghost(base: i32)]
+#[precondition(x >= 0 && x <= 40 && base >= 0 && base <= 40)]
+#[postcondition(|r| r == x)]
+#[allow(
+    clippy::never_loop,
+    reason = "exercise ghost bindings at the head of an acyclic loop"
+)]
+pub fn compound_and_proof_sites(x: i32) -> i32 {
+    ghost!(let (ans, shifted, positive) = multi_output(x); if x > 0 { base + 1 } else { base + 2 });
+    contract_assert!(positive);
+    apply!(ghost_positive_bound(ans, shifted));
+    loop_invariant! {
+        [shifted > 0; base >= 0;]
+        loop {
+            break;
+        }
+    }
+    contract_assume!(forall!(|k: i32| k != shifted || k > 0));
+    instantiate!(|k: i32| k != shifted || k > 0; shifted);
+    ans
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -58,5 +93,8 @@ mod tests {
         let ordinary: fn(i32) -> i32 = preserve;
         assert_eq!(ordinary(7), 7);
         assert_eq!(caller(), 24);
+        let multi: fn(i32) -> i32 = multi_output;
+        assert_eq!(multi(5), 5);
+        assert_eq!(compound_and_proof_sites(5), 5);
     }
 }

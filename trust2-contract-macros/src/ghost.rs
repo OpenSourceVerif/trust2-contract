@@ -1,8 +1,8 @@
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::quote;
 use syn::{
-    Attribute, Block, Error, Expr, ExprCall, FnArg, Item, ItemFn, Lifetime, Pat, Path, ReturnType,
-    Stmt, Token, UnOp,
+    Attribute, BinOp, Block, Error, Expr, ExprCall, FnArg, Item, ItemFn, Lifetime, Lit, Pat, Path,
+    ReturnType, Stmt, Token, UnOp,
     ext::IdentExt,
     parenthesized,
     parse::{Parse, ParseStream},
@@ -56,7 +56,7 @@ struct Output {
 
 struct Signature {
     inputs: Vec<Parameter>,
-    output: Option<Output>,
+    outputs: Vec<Output>,
 }
 
 impl Parse for Signature {
@@ -69,29 +69,37 @@ impl Parse for Signature {
             }
             input.parse::<Token![,]>()?;
         }
-        let output = if input.peek(Token![=>]) {
+        let mut outputs = Vec::new();
+        if input.peek(Token![=>]) {
             input.parse::<Token![=>]>()?;
-            let param = input.parse()?;
-            input.parse::<Token![=]>()?;
-            input.parse::<Token![|]>()?;
-            let result = input.parse()?;
-            input.parse::<Token![|]>()?;
-            let witness = input.parse()?;
-            Some(Output {
-                param,
-                result,
-                witness,
-            })
-        } else {
-            None
-        };
-        Ok(Self { inputs, output })
+            if input.is_empty() {
+                return Err(input.error("expected at least one ghost output after `=>`"));
+            }
+            while !input.is_empty() {
+                let param = input.parse()?;
+                input.parse::<Token![=]>()?;
+                input.parse::<Token![|]>()?;
+                let result = input.parse()?;
+                input.parse::<Token![|]>()?;
+                let witness = input.parse()?;
+                outputs.push(Output {
+                    param,
+                    result,
+                    witness,
+                });
+                if !input.peek(Token![,]) {
+                    break;
+                }
+                input.parse::<Token![,]>()?;
+            }
+        }
+        Ok(Self { inputs, outputs })
     }
 }
 
 struct Invocation {
     result: Pat,
-    output: Option<Ident>,
+    outputs: Vec<Ident>,
     call: ExprCall,
     inputs: Punctuated<Expr, Token![,]>,
 }
@@ -99,18 +107,19 @@ struct Invocation {
 impl Parse for Invocation {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         input.parse::<Token![let]>()?;
-        let (result, output) = if input.peek(syn::token::Paren) {
+        let (result, outputs) = if input.peek(syn::token::Paren) {
             let pattern;
             parenthesized!(pattern in input);
             let result = Pat::parse_single(&pattern)?;
             pattern.parse::<Token![,]>()?;
-            let output = pattern.parse()?;
-            if !pattern.is_empty() {
-                return Err(pattern.error("expected one ghost result name"));
+            let outputs: Punctuated<Ident, Token![,]> =
+                pattern.parse_terminated(Ident::parse, Token![,])?;
+            if outputs.is_empty() {
+                return Err(pattern.error("expected at least one ghost result name"));
             }
-            (result, Some(output))
+            (result, outputs.into_iter().collect())
         } else {
-            (Pat::parse_single(input)?, None)
+            (Pat::parse_single(input)?, Vec::new())
         };
         input.parse::<Token![=]>()?;
         let call: ExprCall = input.parse()?;
@@ -128,7 +137,7 @@ impl Parse for Invocation {
         };
         Ok(Self {
             result,
-            output,
+            outputs,
             call,
             inputs,
         })
@@ -151,43 +160,138 @@ impl VisitMut for RustBindings<'_> {
     }
 }
 
-// Restrict erased computations to typed scalar reads and literals. In particular, no
-// call, dereference, indexing, or overloaded operator can have executable effects.
-fn operand(expr: &Expr, bindings: &Bindings) -> syn::Result<TokenStream> {
-    match expr {
-        Expr::Lit(_) => Ok(quote!(#expr)),
-        Expr::Unary(unary)
-            if matches!(unary.op, UnOp::Neg(_)) && matches!(unary.expr.as_ref(), Expr::Lit(_)) =>
-        {
-            Ok(quote!(#expr))
-        }
-        Expr::Paren(paren) => operand(&paren.expr, bindings),
-        Expr::Path(path) if path.qself.is_none() && path.path.get_ident().is_some() => {
-            let name = path.path.get_ident().unwrap();
-            let var = bindings
-                .iter()
-                .rev()
-                .find(|(source, _)| same_name(source, name))
-                .and_then(|(_, var)| var.as_ref())
-                .unwrap_or(name);
-            Ok(quote!(#var))
-        }
+// Restrict erased computations to pure scalar expressions over variables and literals.
+// Calls, dereferences, indexing, mutations, and macros are rejected so erased ghost code
+// cannot hide executable effects.
+fn block_operand(block: &Block, bindings: &Bindings) -> syn::Result<TokenStream> {
+    match block.stmts.as_slice() {
+        [Stmt::Expr(expr, None)] => operand(expr, bindings),
         _ => Err(Error::new(
-            expr.span(),
-            "expected a scalar name or literal in ghost code",
+            block.span(),
+            "expected a single pure scalar expression in ghost block",
         )),
     }
 }
 
+fn operand(expr: &Expr, bindings: &Bindings) -> syn::Result<TokenStream> {
+    match expr {
+        Expr::Lit(lit)
+            if lit.attrs.is_empty()
+                && matches!(lit.lit, Lit::Bool(_) | Lit::Char(_) | Lit::Int(_)) =>
+        {
+            Ok(quote!(#lit))
+        }
+        Expr::Unary(unary) if unary.attrs.is_empty() => match unary.op {
+            UnOp::Neg(_) => {
+                if let Expr::Lit(lit) = unary.expr.as_ref()
+                    && lit.attrs.is_empty()
+                    && matches!(lit.lit, Lit::Int(_))
+                {
+                    // Preserve `-128i8` / `-2147483648i32` without introducing parentheses.
+                    Ok(quote!(#unary))
+                } else {
+                    let inner = operand(&unary.expr, bindings)?;
+                    Ok(quote!(-(#inner)))
+                }
+            }
+            UnOp::Not(_) => {
+                let inner = operand(&unary.expr, bindings)?;
+                Ok(quote!(!(#inner)))
+            }
+            _ => Err(Error::new(
+                expr.span(),
+                "expected a pure scalar expression in ghost code",
+            )),
+        },
+        Expr::Binary(binary)
+            if binary.attrs.is_empty()
+                && matches!(
+                    binary.op,
+                    BinOp::Eq(_)
+                        | BinOp::Ne(_)
+                        | BinOp::Lt(_)
+                        | BinOp::Le(_)
+                        | BinOp::Gt(_)
+                        | BinOp::Ge(_)
+                        | BinOp::And(_)
+                        | BinOp::Or(_)
+                        | BinOp::Add(_)
+                        | BinOp::Sub(_)
+                        | BinOp::Mul(_)
+                        | BinOp::Div(_)
+                        | BinOp::Rem(_)
+                        | BinOp::BitAnd(_)
+                        | BinOp::BitOr(_)
+                        | BinOp::BitXor(_)
+                        | BinOp::Shl(_)
+                        | BinOp::Shr(_)
+                ) =>
+        {
+            let left = operand(&binary.left, bindings)?;
+            let op = &binary.op;
+            let right = operand(&binary.right, bindings)?;
+            Ok(quote!((#left #op #right)))
+        }
+        Expr::If(expr_if) if expr_if.attrs.is_empty() => {
+            let Some((_, otherwise)) = &expr_if.else_branch else {
+                return Err(Error::new(
+                    expr_if.span(),
+                    "ghost `if` expressions require an `else` branch",
+                ));
+            };
+            let cond = operand(&expr_if.cond, bindings)?;
+            let then_expr = block_operand(&expr_if.then_branch, bindings)?;
+            let else_expr = operand(otherwise, bindings)?;
+            Ok(quote!((if #cond { #then_expr } else { #else_expr })))
+        }
+        Expr::Block(expr_block) if expr_block.attrs.is_empty() && expr_block.label.is_none() => {
+            let inner = block_operand(&expr_block.block, bindings)?;
+            Ok(quote!({ #inner }))
+        }
+        Expr::Paren(paren) if paren.attrs.is_empty() => {
+            let inner = operand(&paren.expr, bindings)?;
+            Ok(quote!((#inner)))
+        }
+        Expr::Group(group) if group.attrs.is_empty() => operand(&group.expr, bindings),
+        Expr::Path(path)
+            if path.attrs.is_empty() && path.qself.is_none() && path.path.get_ident().is_some() =>
+        {
+            let name = path.path.get_ident().unwrap();
+            let var = resolve_binding(name, bindings);
+            Ok(quote!(#var))
+        }
+        _ => Err(Error::new(
+            expr.span(),
+            "expected a pure scalar expression in ghost code",
+        )),
+    }
+}
+
+fn resolve_binding<'a>(name: &'a Ident, bindings: &'a Bindings) -> &'a Ident {
+    bindings
+        .iter()
+        .rev()
+        .find(|(source, _)| same_name(source, name))
+        .and_then(|(_, var)| var.as_ref())
+        .unwrap_or(name)
+}
+
 // These aliases exist only in closures consumed by Trust2's specification macros.
+#[cfg_attr(not(feature = "verify"), allow(dead_code))]
 fn aliases(bindings: &Bindings) -> TokenStream {
+    aliases_excluding(bindings, None)
+}
+
+#[cfg_attr(not(feature = "verify"), allow(dead_code))]
+fn aliases_excluding(bindings: &Bindings, excluded: Option<&Ident>) -> TokenStream {
     bindings
         .iter()
         .enumerate()
         .filter(|(i, (name, _))| {
-            !bindings[i + 1..]
-                .iter()
-                .any(|(later, _)| same_name(later, name))
+            !excluded.is_some_and(|ex| same_name(ex, name))
+                && !bindings[i + 1..]
+                    .iter()
+                    .any(|(later, _)| same_name(later, name))
         })
         .filter_map(|(_, (name, var))| {
             var.as_ref()
@@ -204,9 +308,9 @@ pub(crate) fn is_annotation(path: &Path, name: &str) -> bool {
 }
 
 pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
-    let Signature { inputs, output } = syn::parse2(attr)?;
+    let Signature { inputs, outputs } = syn::parse2(attr)?;
     let mut item: ItemFn = syn::parse2(item)?;
-    let has_signature = !inputs.is_empty() || output.is_some();
+    let has_signature = !inputs.is_empty() || !outputs.is_empty();
     if has_signature
         && (item.sig.constness.is_some()
             || item.sig.asyncness.is_some()
@@ -262,15 +366,14 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
 
     let result = Ident::new("__trust2_ghost_result", Span::mixed_site());
     let mut post_bindings = body.bindings.clone();
-    let mut witness = None;
-    if let Some(Output {
+    let mut witnesses = Vec::new();
+    for Output {
         param,
         result: result_name,
         witness: expr,
-    }) = output
+    } in outputs
     {
-        if body
-            .bindings
+        if post_bindings
             .iter()
             .any(|(name, _)| same_name(name, &param.name) || same_name(name, &result_name))
             || parameters
@@ -283,13 +386,13 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
                 "ghost input, output, and result binder names must be distinct",
             ));
         }
-        let mut witness_bindings = body.bindings.clone();
+        let mut witness_bindings = post_bindings.clone();
         witness_bindings.push((result_name, Some(result.clone())));
         let value = operand(&expr, &witness_bindings)?;
         let ty = param.ty;
         let hidden = body.fresh_binding();
         post_bindings.push((param.name, Some(hidden.clone())));
-        witness = Some((hidden, ty, value));
+        witnesses.push((hidden, ty, value));
     }
 
     let result_ty: TokenStream = match &item.sig.output {
@@ -325,10 +428,11 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
                     ));
                 }
                 let pat = closure.inputs.pop().unwrap();
-                if let Some((hidden, _, _)) = &witness {
-                    closure.inputs.push(parse_quote!((#result, #hidden)));
-                } else {
+                if witnesses.is_empty() {
                     closure.inputs.push(parse_quote!((#result,)));
+                } else {
+                    let hiddens = witnesses.iter().map(|(hidden, _, _)| hidden);
+                    closure.inputs.push(parse_quote!((#result, #(#hiddens),*)));
                 }
                 let aliases = aliases(&post_bindings);
                 let expr = closure.body;
@@ -351,18 +455,23 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
     if body.wrap_result {
         let block = item.block;
         let exit = body.exit;
-        if let Some((hidden, ty, value)) = witness {
-            item.sig.output = parse_quote!(-> (#result_ty, ::core::primitive::#ty));
-            item.block = Box::new(parse_quote!({
-                let #result: #result_ty = #exit: #block;
-                let #hidden: ::core::primitive::#ty = #value;
-                (#result, #hidden)
-            }));
-        } else {
+        if witnesses.is_empty() {
             item.sig.output = parse_quote!(-> (#result_ty,));
             item.block = Box::new(parse_quote!({
                 let #result: #result_ty = #exit: #block;
                 (#result,)
+            }));
+        } else {
+            let tys = witnesses.iter().map(|(_, ty, _)| ty);
+            let hiddens: Vec<_> = witnesses.iter().map(|(hidden, _, _)| hidden).collect();
+            let bindings = witnesses
+                .iter()
+                .map(|(hidden, ty, value)| quote!(let #hidden: ::core::primitive::#ty = #value;));
+            item.sig.output = parse_quote!(-> (#result_ty, #(::core::primitive::#tys),*));
+            item.block = Box::new(parse_quote!({
+                let #result: #result_ty = #exit: #block;
+                #(#bindings)*
+                (#result, #(#hiddens),*)
             }));
         }
     }
@@ -396,7 +505,7 @@ impl Body {
     fn ghost_call(&mut self, tokens: TokenStream, attrs: &[Attribute]) -> syn::Result<Stmt> {
         let Invocation {
             result,
-            output,
+            outputs,
             mut call,
             inputs,
         } = syn::parse2(tokens)?;
@@ -416,30 +525,103 @@ impl Body {
         let mut result = result;
         let first_result_binding = self.bindings.len();
         RustBindings(&mut self.bindings).visit_pat_mut(&mut result);
-        if let Some(name) = &output
-            && self.bindings[first_result_binding..]
+        for (idx, name) in outputs.iter().enumerate() {
+            if self.bindings[first_result_binding..]
                 .iter()
                 .any(|(ordinary, _)| same_name(ordinary, name))
-        {
-            return Err(Error::new(
-                name.span(),
-                "Rust and ghost result bindings must have distinct names",
-            ));
+            {
+                return Err(Error::new(
+                    name.span(),
+                    "Rust and ghost result bindings must have distinct names",
+                ));
+            }
+            if outputs[..idx].iter().any(|prev| same_name(prev, name)) {
+                return Err(Error::new(
+                    name.span(),
+                    "ghost result bindings in a single call must have distinct names",
+                ));
+            }
         }
-        let output = output.map(|name| self.bind(name));
+        let outputs: Vec<_> = outputs.into_iter().map(|name| self.bind(name)).collect();
         if cfg!(feature = "verify") {
             call.args.push(parse_quote!(()));
             for arg in inputs {
                 call.args.push(syn::parse2(arg)?);
             }
-            if let Some(output) = output {
-                Ok(parse_quote!(let (#result, #output) = #call;))
-            } else {
+            if outputs.is_empty() {
                 Ok(parse_quote!(let (#result,) = #call;))
+            } else {
+                Ok(parse_quote!(let (#result, #(#outputs),*) = #call;))
             }
         } else {
             Ok(parse_quote!(let #result = #call;))
         }
+    }
+
+    fn rewrite_loop_invariant(&mut self, mac: &mut syn::Macro) -> syn::Result<()> {
+        let crate::AnnotatedLoop {
+            conditions,
+            mut loop_expr,
+        } = syn::parse2(mac.tokens.clone())?;
+        self.visit_expr_mut(&mut loop_expr);
+        let crate_name = crate_name_ident();
+        mac.path = parse_quote!(::#crate_name::loop_invariant);
+        #[cfg(feature = "verify")]
+        let conditions = if !self.bindings.is_empty() {
+            use syn::parse::Parser;
+            let mut iter = crate::r#impl::parse::Conditions::parse_terminated
+                .parse2(conditions)?
+                .into_iter();
+            let Some(first) = iter.next() else {
+                return Err(Error::new(
+                    mac.tokens.span(),
+                    "expected at least one loop invariant",
+                ));
+            };
+            let predicate = crate::r#impl::parse::lower_conditions(first, iter)?;
+            let aliases = aliases(&self.bindings);
+            quote!({ #aliases #predicate })
+        } else {
+            conditions
+        };
+        mac.tokens = quote!([#conditions] #loop_expr);
+        Ok(())
+    }
+
+    #[cfg(feature = "verify")]
+    fn rewrite_instantiate(&self, mac: &mut syn::Macro) -> syn::Result<()> {
+        let crate::r#impl::parse::Instantiation {
+            name,
+            ty,
+            predicate,
+            witness,
+        } = syn::parse2(mac.tokens.clone())?;
+        let witness_aliases = aliases(&self.bindings);
+        let predicate_aliases = aliases_excluding(&self.bindings, Some(&name));
+        let crate_name = crate_name_ident();
+        mac.path = parse_quote!(::#crate_name::instantiate);
+        mac.tokens =
+            quote!(|#name: #ty| { #predicate_aliases #predicate }; { #witness_aliases #witness });
+        Ok(())
+    }
+
+    #[cfg(feature = "verify")]
+    fn rewrite_apply(&self, mac: &mut syn::Macro) -> syn::Result<()> {
+        let mut call: ExprCall = syn::parse2(mac.tokens.clone())?;
+        for arg in &mut call.args {
+            if let Expr::Path(path) = arg
+                && path.attrs.is_empty()
+                && path.qself.is_none()
+                && let Some(ident) = path.path.get_ident()
+            {
+                let resolved = resolve_binding(ident, &self.bindings);
+                *arg = parse_quote!(#resolved);
+            }
+        }
+        let crate_name = crate_name_ident();
+        mac.path = parse_quote!(::#crate_name::apply);
+        mac.tokens = quote!(#call);
+        Ok(())
     }
 
     fn visit_condition(&mut self, expr: &mut Expr) {
@@ -470,18 +652,35 @@ impl VisitMut for Body {
                     }
                     continue;
                 }
-                if !self.bindings.is_empty()
-                    && (is_annotation(&stmt_macro.mac.path, "contract_assert")
+                if is_annotation(&stmt_macro.mac.path, "loop_invariant") {
+                    if let Err(error) = self.rewrite_loop_invariant(&mut stmt_macro.mac) {
+                        self.error = Some(error);
+                    }
+                    continue;
+                }
+                if !self.bindings.is_empty() {
+                    if is_annotation(&stmt_macro.mac.path, "contract_assert")
                         || is_annotation(&stmt_macro.mac.path, "split_case")
-                        || is_annotation(&stmt_macro.mac.path, "contract_assume"))
-                {
-                    let crate_name = crate_name_ident();
-                    let name = &stmt_macro.mac.path.segments.last().unwrap().ident;
-                    stmt_macro.mac.path = parse_quote!(::#crate_name::#name);
-                    if cfg!(feature = "verify") {
-                        let aliases = aliases(&self.bindings);
-                        let expr = &stmt_macro.mac.tokens;
-                        stmt_macro.mac.tokens = quote!({ #aliases #expr });
+                        || is_annotation(&stmt_macro.mac.path, "contract_assume")
+                    {
+                        let crate_name = crate_name_ident();
+                        let name = &stmt_macro.mac.path.segments.last().unwrap().ident;
+                        stmt_macro.mac.path = parse_quote!(::#crate_name::#name);
+                        if cfg!(feature = "verify") {
+                            let aliases = aliases(&self.bindings);
+                            let expr = &stmt_macro.mac.tokens;
+                            stmt_macro.mac.tokens = quote!({ #aliases #expr });
+                        }
+                    } else if is_annotation(&stmt_macro.mac.path, "instantiate") {
+                        #[cfg(feature = "verify")]
+                        if let Err(error) = self.rewrite_instantiate(&mut stmt_macro.mac) {
+                            self.error = Some(error);
+                        }
+                    } else if is_annotation(&stmt_macro.mac.path, "apply") {
+                        #[cfg(feature = "verify")]
+                        if let Err(error) = self.rewrite_apply(&mut stmt_macro.mac) {
+                            self.error = Some(error);
+                        }
                     }
                 }
             }
@@ -495,6 +694,11 @@ impl VisitMut for Body {
 
     fn visit_expr_mut(&mut self, expr: &mut Expr) {
         match expr {
+            Expr::Macro(expr_macro) if is_annotation(&expr_macro.mac.path, "loop_invariant") => {
+                if let Err(error) = self.rewrite_loop_invariant(&mut expr_macro.mac) {
+                    self.error = Some(error);
+                }
+            }
             Expr::Return(ret) if self.wrap_result => {
                 visit_mut::visit_expr_return_mut(self, ret);
                 let exit = &self.exit;
@@ -547,4 +751,124 @@ impl VisitMut for Body {
     }
 
     fn visit_item_mut(&mut self, _: &mut Item) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expands_multiple_outputs_and_compound_expressions() {
+        let expanded = expand(
+            quote!(base: i32 => sum: i32 = |r| r + base, nonneg: bool = |r| sum >= 0 && r >= 0),
+            quote! {
+                #[precondition(x >= 0 && base >= 0)]
+                #[postcondition(|r| sum == r + base && nonneg)]
+                pub fn add_witness(x: i32) -> i32 {
+                    x
+                }
+            },
+        )
+        .unwrap();
+        let item: ItemFn = syn::parse2(expanded).unwrap();
+        if cfg!(feature = "verify") {
+            assert_eq!(item.sig.inputs.len(), 3);
+            let ReturnType::Type(_, ret) = item.sig.output else {
+                panic!("expected tuple return type");
+            };
+            let syn::Type::Tuple(tuple) = *ret else {
+                panic!("expected tuple return type");
+            };
+            assert_eq!(tuple.elems.len(), 3);
+        } else {
+            assert_eq!(item.sig.inputs.len(), 1);
+        }
+    }
+
+    #[test]
+    fn expands_compound_call_inputs_and_multiple_call_outputs() {
+        let expanded = expand(
+            quote!(g: i32),
+            quote! {
+                pub fn caller(x: i32) -> i32 {
+                    ghost!(let (ans, s, ok) = add_witness(x); if x > 0 { g + 1 } else { g });
+                    contract_assert!(ok && s == ans + g || s == ans + g + 1);
+                    ans
+                }
+            },
+        )
+        .unwrap();
+        let item: ItemFn = syn::parse2(expanded).unwrap();
+        let printed = quote!(#item).to_string();
+        if cfg!(feature = "verify") {
+            assert!(printed.contains("__trust2_ghost_0 + 1"), "{printed}");
+        } else {
+            assert!(printed.contains("let ans = add_witness (x) ;"), "{printed}");
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_multi_output_and_impure_ghost_expressions() {
+        for (attr, item) in [
+            (
+                quote!(=>),
+                quote!(
+                    fn f() {}
+                ),
+            ),
+            (
+                quote!(=> a: i32 = |r| r, a: i32 = |r| r),
+                quote!(
+                    fn f() -> i32 {
+                        0
+                    }
+                ),
+            ),
+            (
+                quote!(=> a: i32 = |r| helper(r)),
+                quote!(
+                    fn f() -> i32 {
+                        0
+                    }
+                ),
+            ),
+            (
+                quote!(=> a: i32 = |r| if r > 0 { r }),
+                quote!(
+                    fn f() -> i32 {
+                        0
+                    }
+                ),
+            ),
+            (
+                quote!(),
+                quote!(
+                    fn f() {
+                        ghost!(let (r, a, a) = g(); 1);
+                    }
+                ),
+            ),
+            (
+                quote!(),
+                quote!(
+                    fn f(x: i32) {
+                        ghost!(let r = g(); helper(x));
+                    }
+                ),
+            ),
+            (
+                quote!(),
+                quote!(
+                    fn f(p: &i32) {
+                        ghost!(let r = g(); *p);
+                    }
+                ),
+            ),
+        ] {
+            assert!(
+                expand(attr.clone(), item.clone()).is_err(),
+                "{attr} | {item}"
+            );
+        }
+    }
 }
