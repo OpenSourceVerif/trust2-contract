@@ -44,7 +44,13 @@ impl<'a> Ctx<'a> {
             ConstantExprKind::Literal(literal) => Ok(self.translate_literal::<T>(literal)),
             ConstantExprKind::Adt(..) => Ok(T::unit_value()),
             ConstantExprKind::Array(..) => unreachable!(),
-            ConstantExprKind::Global(..) => unreachable!(),
+            ConstantExprKind::Global(global_ref) => {
+                if let Some(scalar) = self.global_core_num_bound(global_ref.id) {
+                    Ok(self.translate_literal::<T>(&Literal::Scalar(scalar)))
+                } else {
+                    Ok(self.translate_global_ref::<T>(global_ref))
+                }
+            }
             ConstantExprKind::TraitConst(..) => todo!(),
             ConstantExprKind::VTableRef(..) => unreachable!(),
             ConstantExprKind::Ref(..) | ConstantExprKind::Ptr(..) => unreachable!(),
@@ -68,7 +74,7 @@ impl<'a> Ctx<'a> {
     ///
     /// 整数用对应的支撑库（如 `I32.of_int`）构造，浮点数按 IEEE754 格式
     /// 拆成尾数与二进制指数，字符按 Unicode 码点表示为整数，字符串直接作为字符串常量。
-    fn translate_literal<T: Builder>(&self, literal: &Literal) -> T::T {
+    pub(super) fn translate_literal<T: Builder>(&self, literal: &Literal) -> T::T {
         let translate_int_literal = |int_literal| {
             let (lib_alias, value) = match int_literal {
                 ScalarValue::Unsigned(uint_type, value) => {

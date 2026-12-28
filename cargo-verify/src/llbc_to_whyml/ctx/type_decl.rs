@@ -40,6 +40,9 @@ impl<'a> Ctx<'a> {
         type_decl_id: TypeDeclId,
     ) -> Result<(Vec<ptree::TypeDecl>, Vec<Decl>)> {
         let type_decl = &self.crate_.type_decls[type_decl_id];
+        if self.is_math_int_type_decl(type_decl_id) {
+            return Ok((Vec::new(), Vec::new()));
+        }
         let names = &self.name_map.type_decl_names[type_decl_id];
 
         if !type_decl.specs.invariants.is_empty() {

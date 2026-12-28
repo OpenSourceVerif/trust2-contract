@@ -20,15 +20,18 @@ use crate::llbc_to_whyml::{
 
 use charon_lib::{
     ast::{
-        AbortKind, Assert, Call, FnOperand, LocalId, Operand, Place, PlaceKind, QuantKind, Rvalue,
-        SpecClosureId, VariantId,
+        AbortKind, Assert, Call, ConstantExprKind, FnOperand, FnPtrKind, FunId, Literal, LocalId,
+        Operand, Place, PlaceKind, QuantKind, Rvalue, ScalarValue, SpecClosureId, TraitRefKind,
+        VariantId,
     },
     llbc_ast::{Block, Statement, StatementKind, Switch},
 };
 
 use why3_ptree::{
+    constant::Constant,
     dterm::{Dbinop, Dquant},
     loc::Position,
+    number::{IntConstant, IntLiteralKind},
     ptree::{Binder, Ident, Qualid, Term, TermDesc},
     ptree_helpers,
 };
@@ -292,6 +295,59 @@ impl<'a> Ctx<'a> {
             }: &Call,
             in_locals: &mut BTreeSet<LocalId>,
         ) -> Result<Term> {
+            let resolved_func_id = match func {
+                FnOperand::Regular(func_ref) => match &*func_ref.kind {
+                    FnPtrKind::Fun(FunId::Regular(id)) => Some(*id),
+                    FnPtrKind::Trait(trait_ref, method_id) => match &trait_ref.kind {
+                        TraitRefKind::TraitImpl(trait_impl_ref) => Some(
+                            self_.crate_.trait_impls[trait_impl_ref.id].methods[*method_id]
+                                .skip_binder
+                                .id,
+                        ),
+                        _ => None,
+                    },
+                    _ => None,
+                },
+                FnOperand::Dynamic(_) => None,
+            };
+            let const_scalar = match args.as_slice() {
+                [Operand::Const(const_expr)] => match &const_expr.kind {
+                    ConstantExprKind::Literal(Literal::Scalar(scalar)) => Some(*scalar),
+                    ConstantExprKind::Global(global_ref) => {
+                        self_.global_core_num_bound(global_ref.id)
+                    }
+                    _ => None,
+                },
+                [Operand::Copy(place) | Operand::Move(place)] => match &place.kind {
+                    PlaceKind::Global(global_ref) => self_.global_core_num_bound(global_ref.id),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(func_decl_id) = resolved_func_id
+                && self_.is_math_int_of_machine_int(func_decl_id)
+                && let Some(scalar) = const_scalar
+            {
+                let value: malachite::Integer = match scalar {
+                    ScalarValue::Unsigned(_, v) => v.into(),
+                    ScalarValue::Signed(_, v) => v.into(),
+                };
+                let term = ptree_helpers::term(
+                    Position::default(),
+                    TermDesc::Const(Constant::Int(IntConstant {
+                        kind: IntLiteralKind::Unk,
+                        int: value,
+                    })),
+                );
+                return Ok(translate_assign(
+                    self_,
+                    trailing_term,
+                    dst,
+                    term,
+                    in_locals,
+                    |_| {},
+                ));
+            }
             let mut locals_set = HashSet::new();
             let func = match func {
                 FnOperand::Regular(func_ref) => self_.translate_func_ref_to_term(func_ref),

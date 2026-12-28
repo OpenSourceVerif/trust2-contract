@@ -1,0 +1,68 @@
+module MathInt
+  use int.Int as Int
+  use int.Abs as Abs
+  use int.MinMax as MinMax
+  use int.ComputerDivision as Computer
+  use trust2_contract.i8.I8 as I8
+  use trust2_contract.i16.I16 as I16
+  use trust2_contract.i32.I32 as I32
+  use trust2_contract.i64.I64 as I64
+  use trust2_contract.i128.I128 as I128
+  use trust2_contract.u8.U8 as U8
+  use trust2_contract.u16.U16 as U16
+  use trust2_contract.u32.U32 as U32
+  use trust2_contract.u64.U64 as U64
+  use trust2_contract.u128.U128 as U128
+
+  type t = int
+
+  function add (a : t) (b : t) : t = Int.(+) a b
+  function sub (a : t) (b : t) : t = Int.(-) a b
+  function mul (a : t) (b : t) : t = Int.(*) a b
+  function neg (a : t) : t = Int.(-_) a
+  function div (a : t) (b : t) : t = Computer.div a b
+  function rem (a : t) (b : t) : t = Computer.mod a b
+  function abs (a : t) : t = Abs.abs a
+  function min (a : t) (b : t) : t = MinMax.min a b
+  function max (a : t) (b : t) : t = MinMax.max a b
+  function id (a : t) : t = a
+
+  function eq (a : t) (b : t) : bool = if a = b then True else False
+  function ne (a : t) (b : t) : bool = if a = b then False else True
+  function lt (a : t) (b : t) : bool = if Int.(<) a b then True else False
+  function le (a : t) (b : t) : bool = if Int.(<=) a b then True else False
+  function gt (a : t) (b : t) : bool = if Int.(>) a b then True else False
+  function ge (a : t) (b : t) : bool = if Int.(>=) a b then True else False
+
+  function of_i8 (a : I8.t) : t = I8.to_int a
+  function of_i16 (a : I16.t) : t = I16.to_int a
+  function of_i32 (a : I32.t) : t = I32.to_int a
+  function of_i64 (a : I64.t) : t = I64.to_int a
+  function of_i128 (a : I128.t) : t = I128.to_int a
+  function of_u8 (a : U8.t) : t = U8.to_int a
+  function of_u16 (a : U16.t) : t = U16.to_int a
+  function of_u32 (a : U32.t) : t = U32.to_int a
+  function of_u64 (a : U64.t) : t = U64.to_int a
+  function of_u128 (a : U128.t) : t = U128.to_int a
+
+  val function to_i8 (a : t) : I8.t
+    ensures { I8.BoundedInt.in_bounds a -> result = I8.of_int a }
+  val function to_i16 (a : t) : I16.t
+    ensures { I16.BoundedInt.in_bounds a -> result = I16.of_int a }
+  val function to_i32 (a : t) : I32.t
+    ensures { I32.BoundedInt.in_bounds a -> result = I32.of_int a }
+  val function to_i64 (a : t) : I64.t
+    ensures { I64.BoundedInt.in_bounds a -> result = I64.of_int a }
+  val function to_i128 (a : t) : I128.t
+    ensures { I128.BoundedInt.in_bounds a -> result = I128.of_int a }
+  val function to_u8 (a : t) : U8.t
+    ensures { U8.BoundedInt.in_bounds a -> result = U8.of_int a }
+  val function to_u16 (a : t) : U16.t
+    ensures { U16.BoundedInt.in_bounds a -> result = U16.of_int a }
+  val function to_u32 (a : t) : U32.t
+    ensures { U32.BoundedInt.in_bounds a -> result = U32.of_int a }
+  val function to_u64 (a : t) : U64.t
+    ensures { U64.BoundedInt.in_bounds a -> result = U64.of_int a }
+  val function to_u128 (a : t) : U128.t
+    ensures { U128.BoundedInt.in_bounds a -> result = U128.of_int a }
+end

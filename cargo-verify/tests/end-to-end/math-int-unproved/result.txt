@@ -1,0 +1,7 @@
+exit status: ExitStatus(unix_wait_status(256))
+
+[math_int_unproved]
+false_unbounded_forall''_math_int_unproved: ❌
+missing_overflow_precondition''_math_int_unproved: ❌
+out_of_bounds_to_i32''_math_int_unproved: ❌
+

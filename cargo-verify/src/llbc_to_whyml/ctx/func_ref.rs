@@ -7,7 +7,7 @@ use super::Ctx;
 
 use crate::llbc_to_whyml::{
     builder::{Builder, ExprBuilder, TermBuilder},
-    name_map::LIB_BUILTIN,
+    name_map::{LIB_BUILTIN, LIB_MATH_INT},
 };
 
 use charon_lib::ast::{
@@ -98,6 +98,12 @@ impl<'a> Ctx<'a> {
         func_decl_id: FunDeclId,
         generic_args: &GenericArgs,
     ) -> T::T {
+        if let Some(whyml_fn) = self.math_int_func_builtin(func_decl_id) {
+            return T::var(
+                Position::default(),
+                ptree_helpers::qualid(Box::new([LIB_MATH_INT.1.as_str().into(), whyml_fn.into()])),
+            );
+        }
         assert!(generic_args.types.is_empty());
         assert!(generic_args.const_generics.is_empty());
         assert!(generic_args.trait_refs.is_empty());

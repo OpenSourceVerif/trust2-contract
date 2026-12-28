@@ -43,6 +43,9 @@ pub static LIB_I64: LazyLock<(&[&str], String)> =
 pub static LIB_I128: LazyLock<(&[&str], String)> =
     LazyLock::new(|| (&["i128", "I128"], lib_alias("I128")));
 
+pub static LIB_MATH_INT: LazyLock<(&[&str], String)> =
+    LazyLock::new(|| (&["math_int", "MathInt"], lib_alias("MathInt")));
+
 pub static LIB_TUPLE: LazyLock<(&[&str], String)> =
     LazyLock::new(|| (&["tuple", "Tuple"], lib_alias("Tuple")));
 

@@ -29,6 +29,7 @@ pub enum Error {
     VariadicFunc,
     TrustedSignature,
     TrustedRecursive,
+    SpecOnlyIntInExec(String),
 }
 
 impl error::Error for Error {}
@@ -73,6 +74,12 @@ impl Display for Error {
                 write!(
                     f,
                     "`#[trusted]` is not supported in a recursive function group"
+                )
+            }
+            Error::SpecOnlyIntInExec(item) => {
+                write!(
+                    f,
+                    "`trust2_contract::Int` is only allowed in specifications, found in `{item}`"
                 )
             }
         }

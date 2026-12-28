@@ -40,6 +40,7 @@ mod const_expr;
 mod decl;
 mod func_ref;
 mod locals;
+mod math_int;
 mod place;
 mod rvalue;
 mod spec;
