@@ -12,6 +12,15 @@
 
 This equivalence concerns truth values. The current call representation does not give `implies` the evaluation behavior of a short-circuit operator.
 
+The three infix operators bind below `||` and above assignment and associate to the right.
+For example, `a || b ==> c ==> d` groups as `(a || b) ==> (c ==> d)`. Keep each operator contiguous.
+
+- `P ==> Q` expands to `!(P) || (Q)` and evaluates Q only when P holds.
+- `P <== Q` expands to `!(Q) || (P)` and evaluates P only when Q holds.
+- `P <==> Q` expands to `(P) == (Q)` and evaluates both sides.
+
+For example, `d != 0 ==> n / d > 0` skips the division when d is zero.
+
 {{#rule contract.implies.example}}
 
 ## Example
