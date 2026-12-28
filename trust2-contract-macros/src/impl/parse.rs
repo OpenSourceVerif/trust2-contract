@@ -197,6 +197,7 @@ impl Parse for Each {
 }
 
 pub(crate) fn precondition(tokens: TokenStream) -> syn::Result<Expr> {
+    let tokens = super::implication::rewrite(tokens);
     let mut conditions = Conditions::parse_terminated.parse2(tokens)?.into_iter();
     let Some(first) = conditions.next() else {
         return Err(Error::new(
@@ -208,6 +209,7 @@ pub(crate) fn precondition(tokens: TokenStream) -> syn::Result<Expr> {
 }
 
 pub(crate) fn postcondition(tokens: TokenStream) -> syn::Result<Expr> {
+    let tokens = super::implication::rewrite(tokens);
     parse_postcondition.parse2(tokens)
 }
 
